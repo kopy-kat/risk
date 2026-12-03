@@ -173,9 +173,9 @@ svg.map text { font-family: Inter, sans-serif; }
 .prompt .k { color: var(--soft); font-size: 13px; white-space: nowrap; }
 .prompt .k:empty { display: none; }
 .prompt .v { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.prompt .v b { font-weight: 600; }
+.prompt .v b { font-weight: 500; }
 
-.counter { font-size: 34px; line-height: 1; font-weight: 600; letter-spacing: -.045em; }
+.counter { font-size: 34px; line-height: 1; font-weight: 500; letter-spacing: -.045em; }
 
 .cardbar { display: flex; align-items: center; gap: 12px; }
 .hand { display: flex; gap: 6px; min-width: 90px; color: var(--faint); font-size: 13px; }
@@ -199,14 +199,14 @@ svg.map text { font-family: Inter, sans-serif; }
 .btn:disabled { color: var(--faint); text-decoration-color: transparent; }
 
 .amount { display: flex; align-items: center; gap: 4px; }
-.amount .n { min-width: 2.2ch; text-align: center; font-size: 22px; font-weight: 600; letter-spacing: -.03em; }
+.amount .n { min-width: 2.2ch; text-align: center; font-size: 22px; font-weight: 500; letter-spacing: -.03em; }
 .amount .nudge { width: 26px; height: 26px; font-size: 16px; color: var(--soft); }
 .amount .preset { padding: 0 6px; font-size: 13px; color: var(--soft); }
 .amount .nudge:hover:not(:disabled), .amount .preset:hover:not(:disabled) { color: var(--ink); }
 .amount .nudge:disabled, .amount .preset:disabled { color: var(--faint); }
 
 .dice { display: flex; align-items: baseline; gap: 10px; }
-.dice .roll { display: flex; gap: 6px; width: 3.6em; color: var(--c); font-weight: 600; }
+.dice .roll { display: flex; gap: 6px; width: 3.6em; color: var(--c); font-weight: 500; }
 .dice .roll:last-of-type { justify-content: flex-end; }
 .dice .roll .lost { color: var(--faint); font-weight: 400; }
 .dice .vs { color: var(--faint); }
@@ -312,7 +312,7 @@ svg.map text { font-family: Inter, sans-serif; }
 .review .verdict { display: flex; gap: 24px; align-items: baseline; }
 .review .stat { display: flex; align-items: baseline; gap: 6px; }
 .review .stat .k { color: var(--soft); }
-.review .stat .v { font-weight: 600; }
+.review .stat .v { font-weight: 500; }
 .review .stat .v.down { color: var(--p1); }
 .review .stat .u { color: var(--faint); font-size: 13px; }
 
@@ -324,7 +324,7 @@ svg.map text { font-family: Inter, sans-serif; }
 
 .rev-panel { right: 24px; width: 320px; }
 .rev-panel .grade { display: flex; align-items: baseline; justify-content: space-between; font-weight: 500; padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
-.rev-panel .grade em { font-style: normal; font-weight: 600; letter-spacing: -.02em; }
+.rev-panel .grade em { font-style: normal; font-weight: 500; letter-spacing: -.02em; }
 .rev-panel .grade.best { color: var(--soft); }
 .rev-panel .grade.good { color: var(--p5); }
 .rev-panel .grade.inaccuracy { color: #a57a14; }
