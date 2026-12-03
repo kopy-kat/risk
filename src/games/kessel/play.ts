@@ -3,16 +3,10 @@ import type { GameBot } from '../types'
 import { applyMove, legalMoves } from './game'
 import type { KesselState, Move } from './types'
 
-/** Counts of bots that returned something illegal, keyed by bot. */
 export const fallbacks: Record<string, number> = {}
 
-/**
- * Advance the war by one bot decision, with the same bargain Risk's loop makes: a
- * bot that returns an illegal move falls back to a random legal one, so a
- * half-finished agent plays badly rather than wedging a run — and every fallback
- * is counted, because silently playing at random would otherwise look like a bot
- * that merely loses.
- */
+// An illegal bot move falls back to a random legal one; fallbacks are counted so a
+// broken bot doesn't pass for a weak one.
 export function stepBot(
   state: KesselState,
   bot: GameBot<KesselState, Move>,

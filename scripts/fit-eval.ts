@@ -1,37 +1,9 @@
 /**
- * Stage B, the data half: fit the evaluation's weights to game outcomes.
+ * Fits the evaluation's weights to game outcomes, compares them with the hand-picked
+ * constants in `assess`, and writes them to data/eval-weights.json.
  *
- *   npm run fit-eval                 -- 1500 games, prints the adjudication
+ *   npm run fit-eval                 -- 1500 games
  *   npm run fit-eval -- --games 4000 -- more data, slower
- *
- * Harvests (position features, eventual winner) from games over a *population* —
- * the three tiers, every named pool point, and every archived exploiter — then
- * fits win probability by plain least squares and writes the weights to
- * `data/eval-weights.json`.
- *
- * The population matters more than the model. A fit on tier self-play inherits
- * self-play's blind spots: those games end near turn 49, nobody farms, nobody
- * banks, so hands and stack concentration never get the chance to predict
- * anything. Mixed tables put the strategies that actually win long games into
- * the training data — which is the whole reason `data/exploiters.json` seats
- * are included.
- *
- * Two honest limitations, by design:
- *
- *   The label is "won the whole game", so the fit favours what wins from any
- *   position, pooled over the early and late game alike.
- *
- *   Rows within one game are heavily correlated (the review-check lesson), so
- *   no standard errors are printed — the point estimates are meaningful, error
- *   bars computed as if rows were independent would not be. The out-of-sample
- *   check splits by *game* for the same reason.
- *
- * What it adjudicates: `assess` scores a position as
- *   smoothIncome × INCOME_HORIZON + armies × ARMY_WEIGHT + handValue − exposure × EXPOSURE_WEIGHT
- * with hand-picked constants (6, 0.5, 1, 0.25). Rescaling the fitted coefficients
- * to the handValue term makes the two directly comparable, and the rank check
- * answers the question that matters for play: on unseen games, which scoring
- * puts the eventual winner first more often?
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -60,16 +32,14 @@ const opt = (name: string, fallback: number) => {
 const GAMES = opt('--games', 1500)
 const BASE_SEED = opt('--seed', 424242)
 const TURN_CAP = 600
-/** Positions sampled per player per game — few, because rows in a game correlate. */
+// Few, because rows from one game are correlated.
 const SAMPLES = 8
 
 const WEIGHTS_PATH = fileURLToPath(new URL('../data/eval-weights.json', import.meta.url))
 const ARCHIVE_PATH = fileURLToPath(new URL('../data/exploiters.json', import.meta.url))
 
-// ── population ────────────────────────────────────────────────
-// Tiers weighted up: theirs is the evaluation being fitted, so most positions
-// should come from boards they produce. The pool and the archive supply the
-// long games and the banked hands self-play never reaches.
+// Tiers weighted up because theirs is the evaluation being fitted; the pool and the
+// archived exploiters supply the long games and banked hands tier self-play never reaches.
 const DRAW: Array<[string, number]> = [
   ['marshal', 3],
   ['general', 3],
@@ -92,9 +62,7 @@ if (existsSync(ARCHIVE_PATH)) {
 }
 const TICKETS = DRAW.flatMap(([k, w]) => Array.from({ length: w }, () => k))
 
-// ── features ──────────────────────────────────────────────────
-// The raw terms `assess` weighs, plus two shapes it cannot see: ground share in
-// tiles, and how concentrated the armies sit. Order matters to the report below.
+// The first four are the terms `assess` weighs, in the order handPicked indexes them.
 const FEATURES = ['smoothIncome', 'armies', 'handValue', 'exposure', 'territories', 'concentration'] as const
 
 function smoothIncome(s: GameState, p: PlayerId): number {
@@ -121,12 +89,10 @@ function featuresOf(s: GameState, p: PlayerId): number[] {
   ]
 }
 
-// ── harvest ───────────────────────────────────────────────────
 interface Row {
   x: number[]
   y: number
   game: number
-  /** which board this row was read from, so ranking groups the right rivals */
   snap: number
 }
 
@@ -147,7 +113,6 @@ for (let g = 0; g < GAMES; g++) {
     record: false,
   })
 
-  // sample at random turn boundaries, decided before the game is known
   const snaps: Array<{ turn: number; rows: Array<{ x: number[]; p: PlayerId }> }> = []
   const wanted = new Set<number>()
   while (wanted.size < SAMPLES) wanted.add(2 + Math.floor(draw.next() * 78))
@@ -169,7 +134,7 @@ for (let g = 0; g < GAMES; g++) {
   played++
   if (s.winner === null) {
     stalled++
-    continue // a capped game labels nobody
+    continue
   }
   for (const snap of snaps) {
     const id = snapCounter++
@@ -179,9 +144,9 @@ for (let g = 0; g < GAMES; g++) {
 
 console.log(`${played} games (${stalled} stalled and unlabelled), ${rows.length} position rows`)
 
-// ── fit: least squares with a ridge hair, split by game ───────
-const dim = FEATURES.length + 1 // + intercept
-const isTest = (r: Row) => r.game % 5 === 0 // every fifth game held out
+const dim = FEATURES.length + 1
+// Held out by game, not by row, because rows from one game are correlated.
+const isTest = (r: Row) => r.game % 5 === 0
 const train = rows.filter((r) => !isTest(r))
 const test = rows.filter(isTest)
 
@@ -196,7 +161,6 @@ function solve(data: Row[]): number[] {
     }
   }
   for (let i = 0; i < dim; i++) A[i][i] += 1e-6 * Math.max(1, A[i][i])
-  // Gaussian elimination — six unknowns does not need a library
   const M = A.map((row, i) => [...row, b[i]])
   for (let col = 0; col < dim; col++) {
     let pivot = col
@@ -213,7 +177,6 @@ function solve(data: Row[]): number[] {
 
 const w = solve(train)
 
-// ── the adjudication ──────────────────────────────────────────
 console.log('\nfitted coefficients (win probability per unit):')
 FEATURES.forEach((f, i) => console.log(`  ${f.padEnd(14)} ${w[i] >= 0 ? '+' : ''}${w[i].toFixed(5)}`))
 console.log(`  intercept      ${w[dim - 1] >= 0 ? '+' : ''}${w[dim - 1].toFixed(5)}`)
@@ -234,11 +197,7 @@ if (Math.abs(hv) > 1e-9) {
   )
 }
 
-/**
- * The check that matters for play: on held-out games, which scoring ranks the
- * eventual winner first? `assess` is used as a comparator between players, so
- * rank accuracy is its fitness measured the way it is actually used.
- */
+// `assess` is used to compare players, so it is judged on ranking the eventual winner first.
 function rankAccuracy(score: (x: number[]) => number): number {
   const byPosition = new Map<number, Array<{ v: number; y: number }>>()
   for (const r of test) {

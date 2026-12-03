@@ -3,7 +3,6 @@ import type { Card, CardSuit } from './types'
 
 const SUITS: CardSuit[] = ['infantry', 'cavalry', 'artillery']
 
-/** 42 territory cards (14 of each suit) plus two wilds. */
 export function buildDeck(): Card[] {
   const deck: Card[] = TERRITORY_IDS.map((territory, i) => ({
     id: i,
@@ -15,11 +14,6 @@ export function buildDeck(): Card[] {
   return deck
 }
 
-/**
- * Escalating cash-in, as requested: 4, 6, 8, 10, 12, 15, 20, 25, then +5 forever.
- * Change this table to retune how fast the game snowballs — nothing else depends
- * on the specific numbers.
- */
 export const CASH_VALUES = [4, 6, 8, 10, 12, 15, 20, 25]
 
 export function cashValue(setsTraded: number): number {
@@ -27,7 +21,6 @@ export function cashValue(setsTraded: number): number {
   return CASH_VALUES[CASH_VALUES.length - 1] + 5 * (setsTraded - CASH_VALUES.length + 1)
 }
 
-/** Three of a kind, one of each, or anything containing a wild. */
 export function isValidSet(cards: Card[]): boolean {
   if (cards.length !== 3) return false
   const real = cards.filter((c) => c.suit !== 'wild')
@@ -36,7 +29,6 @@ export function isValidSet(cards: Card[]): boolean {
   return suits.size === 1 || suits.size === 3
 }
 
-/** Every valid 3-card combination in a hand, as arrays of card ids. */
 export function findSets(hand: Card[]): number[][] {
   const out: number[][] = []
   for (let i = 0; i < hand.length; i++)

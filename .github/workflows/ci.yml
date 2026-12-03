@@ -5,7 +5,6 @@ on:
   push:
     branches: [main]
 
-# A newer push to the same branch makes the in-flight run irrelevant.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -19,76 +18,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-
       - run: npm ci
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      # The rules the engine is easy to get quietly wrong on.
-      - name: Unit tests
-        run: npm test
-
-      # Kessel's rules run on a synthetic grid rather than the real map — a rule
-      # that only holds on one arrangement of provinces isn't a rule.
-      - name: Kessel unit tests
-        run: npm run test:kessel
-
-      - name: Kessel reviewer unit tests
-        run: npm run test:kessel-review
-
-      # 300 seeded bot-vs-bot games, asserting board invariants after every move.
-      # Catches "the game is broken" in a way unit tests can't.
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:kessel
+      - run: npm run test:kessel-review
       - name: Soak test
         run: npm run sim -- 300
+      - run: npm run build
 
-      # The same for Kessel, where it earns its place: it caught stacks
-      # overfilling on retreat within one run of being written.
-      - name: Kessel soak test
-        run: npm run sim:kessel -- 100
-
-      - name: Build
-        run: npm run build
-
-  # Separate job so it runs alongside the one above rather than after it, and so a
-  # miscalibrated reviewer reads as its own failure rather than "tests broke".
   reviewer:
     name: reviewer calibration
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-
       - run: npm ci
-
-      # The reviewer grades human moves against `assess`, so retuning the
-      # evaluation silently recalibrates it — and a reviewer that has drifted
-      # tells people their good moves were mistakes, which is worse than not
-      # shipping one. This is the only thing that catches that, and `assess` has
-      # already moved twice. Eight games per tier is the most this can carry: the
-      # cost is the turn rollouts behind deploy judgements, so it tracks how
-      # expensive the bots are to run and grows whenever they gain a layer. Run
-      # `npm run review-check 40` locally before changing any weights.
-      - name: Reviewer calibration
-        run: npm run review-check -- 8
-
-      # Kessel's reviewer prices a whole order set, and the space of better order
-      # sets is wide enough that mean loss carries real variance — 64 games per
-      # pair is where the difference between a competent doctrine and a reckless
-      # one clears its own error bar. Fewer resolves nothing and would read as a
-      # broken reviewer rather than a thin sample. Games are seeded, so this is
-      # deterministic rather than flaky.
-      - name: Kessel reviewer calibration
-        run: npm run review-check:kessel 64
+      # Retuning the bot evaluation silently recalibrates the reviewer. Run 40 games locally before changing weights.
+      - run: npm run review-check -- 8

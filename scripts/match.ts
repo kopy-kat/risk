@@ -1,10 +1,3 @@
-/**
- * One headless game, and the shape of a request for one.
- *
- * Split out of `bench.ts` so that the benchmark, the exploiter search and the
- * worker threads all drive games through exactly one implementation. A second
- * copy of this loop would be a second set of results.
- */
 import { BOT_BY_KEY } from '../src/bots'
 import { stepBot } from '../src/bots/play'
 import { makePolicyBot } from '../src/bots/pool'
@@ -22,46 +15,28 @@ import { stepBot as stepKessel } from '../src/games/kessel/play'
 import '../src/games/kessel'
 
 export interface Job {
-  /** which game's rules to play under; Risk when absent */
+  /** Risk when absent */
   game?: string
-  /** bot keys in play order */
   order: string[]
   seed: number
   turnCap: number
-  /**
-   * Policy bots built for this game alone, keyed by the name used in `order`.
-   *
-   * This is what lets `npm run exploit` benchmark candidates that aren't in the
-   * registry. A `Policy` is six numbers, so it structured-clones to a worker for
-   * free — registering thousands of throwaway bots up front would not.
-   */
+  /** Unregistered bots for this game only, keyed by the name used in `order`; plain data so they clone to workers. */
   policies?: Record<string, Policy>
-  /**
-   * Kessel's equivalent: doctrines built for this game alone. Seven numbers, so
-   * they structured-clone to a worker for free.
-   */
   doctrines?: Record<string, Doctrine>
-  /** a Kessel mission to fight instead of the war */
   scenario?: string
   level?: number
 }
 
 export interface Outcome {
-  /** index into the seat list, or null if the game hit the turn cap */
+  /** null if the game hit the turn cap */
   winner: number | null
   turns: number
-  /** Kessel's peace, when it has one */
-  /** Kessel mission: the stars the player's side earned */
   stars?: number
-  /** Kessel: each seat's share of its aims at the peace */
   aims?: number[]
-  /** Kessel: each seat's tells, read off the board it left after every commit */
   tells?: (Tells | null)[]
-  /** Kessel: corps each seat lost outright */
   lost?: number[]
 }
 
-/** Everything derives from `seed`, so the same job always produces the same game. */
 export function playMatch(job: Job): Outcome {
   return job.game === 'kessel' ? playKessel(job) : playRisk(job)
 }
@@ -116,14 +91,11 @@ function playRisk({ order, seed, turnCap, policies }: Job): Outcome {
   let s = createGame({
     seats: order.map((bot, i) => ({ name: `P${i}`, bot })),
     seed,
-    // The move list is only there to replay a game later, and nothing replays a
-    // benchmark game. Recording it makes `applyMove` cost grow with the length
-    // of the game, since `clone` copies the list every move.
+    // Recording makes every move copy the growing move list, and nothing replays these games.
     record: false,
   })
   while (s.phase !== 'gameOver' && s.turn < turnCap) {
     const bot = bots[s.players[s.current].bot!]
-    // non-strict: one bad move shouldn't abort a 600-game run
     s = stepBot(s, bot, () => rng.next())
   }
   return { winner: s.winner, turns: s.turn }

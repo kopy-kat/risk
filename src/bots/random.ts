@@ -1,7 +1,6 @@
 import { legalMoves } from '../engine/game'
 import type { Bot } from './types'
 
-/** Uniform over legal moves. The floor any other bot should beat. */
 export const randomBot: Bot = {
   key: 'random',
   name: 'Coin-flip',

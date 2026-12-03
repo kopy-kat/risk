@@ -3,25 +3,16 @@ import { STACK_LIMIT, SUPPLY_COST } from './map'
 import type { GameMap, ProvinceId } from './map'
 import type { Formation, FormationId, KesselState } from './types'
 
-/** What a formation draws per turn. Armour draws double, so spearheads culminate first. */
 export const DRAW = { infantry: 1, armour: 2, recon: 1 } as const
 
-/**
- * Chain depth at which each supply state gives out. Graded, never deletion — an
- * army that outruns its trucks stops attacking long before it starts starving.
- */
+/** Chain depth at which each supply state gives out. */
 export const DEPTH_BANDS = [4, 8, 12] as const
 
-/** A depot serves this much draw per point of capacity. */
 export const CAPACITY_PER_DEPOT = 2
 
 const UNREACHABLE = Infinity
 
-/**
- * Provinces an enemy formation projects into. Supply may not trace through one
- * unless the side holds it with a formation of its own — which is what makes a
- * thin screen of recon behind the line a weapon rather than a nuisance.
- */
+/** Supply may not trace through these unless the side has a formation standing there. */
 export function enemyZoc(m: GameMap, s: KesselState, me: PlayerId): Set<ProvinceId> {
   const zoc = new Set<ProvinceId>()
   const held = new Set(s.formations.filter((f) => f.owner === me).map((f) => f.at))
@@ -33,12 +24,6 @@ export function enemyZoc(m: GameMap, s: KesselState, me: PlayerId): Set<Province
   return zoc
 }
 
-/**
- * The supply network: every province this side's supply can flow through. Held
- * by it, not overlooked by an enemy it does not itself stand in, and — the part
- * that makes a pocket a pocket — traceable back to where its supply enters the
- * map. Ground that cannot be reached from home is ground the trains do not run to.
- */
 export function network(m: GameMap, s: KesselState, me: PlayerId): Set<ProvinceId> {
   const blocked = enemyZoc(m, s, me)
   const open = new Set<ProvinceId>()
@@ -59,11 +44,7 @@ export function network(m: GameMap, s: KesselState, me: PlayerId): Set<ProvinceI
   return open
 }
 
-/**
- * Depots that issue supply: held, and on the network. A depot is a railhead, not
- * a well — one the enemy has cut off from home is a building with a name, and
- * the formations standing on it are in a pocket like anybody else.
- */
+/** A depot cut off from home issues nothing. */
 export function liveDepots(
   m: GameMap,
   s: KesselState,
@@ -73,10 +54,6 @@ export function liveDepots(
   return m.ids.filter((p) => m.province[p].depot > 0 && net.has(p))
 }
 
-/**
- * Cheapest supply chain depth from any of `me`'s live depots to every province,
- * over ground they control and the enemy does not overlook.
- */
 export function depthMap(m: GameMap, s: KesselState, me: PlayerId): Record<ProvinceId, number> {
   const blocked = enemyZoc(m, s, me)
   const dist: Record<ProvinceId, number> = {}
@@ -120,15 +97,8 @@ const bandFor = (depth: number): number => {
 }
 
 /**
- * Supply state 0–3 for every formation `me` has.
- *
- * Depots have finite capacity, so the second army drawing on the same railhead is
- * worse off than the first. Formations are served nearest-first: the ones at the
- * end of the chain go short, which is what makes an overextended spearhead feel
- * like an overextended spearhead.
- *
- * Running out of *capacity* is not the same as being cut off. A formation that can
- * still trace a line but finds nothing at the end of it is strained, not starving.
+ * Supply state 0–3 per formation. Depot capacity is served nearest-first, so the end
+ * of a long chain goes short; out of capacity caps at 1, it does not mean cut off.
  */
 export function supplyStates(
   m: GameMap,
@@ -159,12 +129,7 @@ export function supplyStates(
   return out
 }
 
-/**
- * `victim`'s formations that would lose every route home if the other side stood a
- * corps in `p`: the ground under it changes hands and its zone of control closes
- * round it. Only formations with a route now are counted, and none standing on `p`,
- * which an enemy could only be standing in if they had gone.
- */
+/** `victim`'s formations that would lose every route home if the other side stood a corps in `p`. */
 export function cutIf(
   m: GameMap,
   s: KesselState,
@@ -186,7 +151,6 @@ export function cutIf(
     .map((f) => f.id)
 }
 
-/** `side`'s formations with no route home now that would have one if it took `p` back. */
 export function reconnectedIf(
   m: GameMap,
   s: KesselState,
@@ -205,11 +169,8 @@ export function reconnectedIf(
 }
 
 /**
- * What each of `me`'s formations has at the start of its next turn: the band its
- * line gives it, or, with no route home at all, what it carries. A corps keeps its
- * band the turn it is cut off and loses one every turn after. Without the stocks a
- * single ride through an empty rear leaves a whole army unable to attack out of the
- * ring it is in, so a pocket never breaks out and nobody ever has a turn to relieve it.
+ * A cut-off corps keeps its supply the first turn and loses one a turn after, so a
+ * single raid through the rear does not stop a pocket from attacking its way out.
  */
 export function supplyNext(
   m: GameMap,
@@ -228,11 +189,7 @@ export function supplyNext(
   return out
 }
 
-/**
- * The depot a formation actually draws from. Approximated by depth rather than by
- * solving the assignment — the difference only shows up when two chains of equal
- * length compete for one railhead, and it costs a hundred times less.
- */
+/** Approximated by depth rather than solving the assignment; they differ only on equal-length chains. */
 function nearestWithCapacity(
   m: GameMap,
   from: ProvinceId,
@@ -253,28 +210,18 @@ function nearestWithCapacity(
   return best
 }
 
-/**
- * Where a beaten formation can go. Empty means it surrenders instead of retreating,
- * which is the one rule the whole game is built around: encirclement kills, combat
- * only pushes.
- *
- * Unordered, and deliberately cheap: whether a pocket is closed gets asked about
- * every enemy formation many times a turn, and it is a question about adjacency,
- * not about supply.
- */
+/** Empty means a beaten formation surrenders. Kept cheap and unordered: it is called many times a turn. */
 export function retreatOptions(m: GameMap, s: KesselState, f: Formation): ProvinceId[] {
   const enemyAt = new Set(s.formations.filter((x) => x.owner !== f.owner).map((x) => x.at))
   return (m.adjacency[f.at] ?? []).filter(
     (n) =>
       !enemyAt.has(n) &&
       s.owner[n] === f.owner &&
-      // Ground already packed to what the terrain will hold is no way out either.
       s.formations.filter((x) => x.at === n && x.id !== f.id).length <
         STACK_LIMIT[m.province[n].terrain],
   )
 }
 
-/** The same options, nearest to supply first — which way a formation actually falls back. */
 export function retreatTargets(
   m: GameMap,
   s: KesselState,

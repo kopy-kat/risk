@@ -1,22 +1,12 @@
 /**
- * Head-to-head bot benchmark.
+ * Head-to-head bot benchmark. Every seed is played in every seat rotation, so map
+ * luck and turn-order advantage cancel out.
  *
- *   npm run bench                        -- round-robin over every registered bot
+ *   npm run bench                        -- round-robin over the bench ladder
  *   npm run bench -- easy random         -- one pairing
  *   npm run bench -- easy random 500     -- ...over 500 seeds
  *   npm run bench -- --players 4         -- 4-seat games instead of 2
  *   npm run bench -- --jobs 1            -- one thread, for profiling
- *
- * Two things make the output trustworthy:
- *
- *   Paired seeds — every seed is played by both seat arrangements, so map luck
- *   cancels out instead of adding variance.
- *
- *   Seat rotation — Risk has a real turn-order advantage. Each pairing is played
- *   in every seat order, and the turn-order edge is reported separately. A bot
- *   that only wins from seat one is not a stronger bot.
- *
- * Win rates carry Wilson intervals; anything inside the interval is noise.
  */
 import { ALL_BOTS, BENCH_LADDER, BOT_BY_KEY } from '../src/bots'
 import type { Job } from './match'
@@ -24,14 +14,12 @@ import { defaultWorkers, playGames } from './parallel'
 import { wilson } from './stats'
 
 const TURN_CAP = 600
-/** Every rotation of the seat order, so each bot plays each position equally. */
 function rotations<T>(xs: T[]): T[][] {
   return xs.map((_, i) => [...xs.slice(i), ...xs.slice(0, i)])
 }
 
 interface Tally {
   wins: Record<string, number>
-  /** wins, and games played, broken down by the seat index the bot occupied */
   bySeat: Record<string, number[]>
   playedSeat: Record<string, number[]>
   capped: number
@@ -41,11 +29,7 @@ interface Tally {
   botOf: Record<string, string>
 }
 
-/**
- * Contenders get distinct labels even when they're the same bot, so self-play
- * (the sanity check that should land at 50/50) tallies correctly instead of
- * collapsing both sides into one bucket.
- */
+// Distinct labels for the same bot, so self-play tallies each side separately.
 function label(bots: string[]): { labels: string[]; botOf: Record<string, string> } {
   const seen: Record<string, number> = {}
   const botOf: Record<string, string> = {}
@@ -66,7 +50,6 @@ async function runPairing(
   workers: number,
 ): Promise<{ tally: Tally; fallbacks: Record<string, number> }> {
   const { labels, botOf } = label(bots)
-  // fill the table up to seatCount by cycling the contenders
   const seats = Array.from({ length: seatCount }, (_, i) => labels[i % labels.length])
   const orders = rotations(seats)
 
@@ -81,8 +64,6 @@ async function runPairing(
     botOf,
   }
 
-  // Jobs are built up front and played in any order; the tally below walks them
-  // back in the order they were created, so the numbers don't depend on timing.
   const jobs: Job[] = []
   const played: string[][] = []
   for (let i = 0; i < seeds; i++) {
@@ -125,7 +106,6 @@ function report(_bots: string[], t: Tally, seatCount: number) {
     )
   }
 
-  // turn-order edge: how much better the best bot does from the front seat
   const top = ranked[0]
   const perSeat = t.bySeat[top].map((w, seat) => {
     const played = t.playedSeat[top][seat]
@@ -140,7 +120,6 @@ function report(_bots: string[], t: Tally, seatCount: number) {
   if (t.capped) console.log(`  hit the ${TURN_CAP}-turn cap: ${t.capped}/${t.games}`)
 }
 
-// ── entry point ───────────────────────────────────────────────
 const argv = process.argv.slice(2)
 const flag = (name: string, fallback: number) => {
   const i = argv.indexOf(name)
@@ -173,8 +152,7 @@ if (names.length >= 2) {
   collect(fallbacks)
   report(names, tally, seats)
 } else {
-  // round-robin the ladder, pairwise. Not the opponent pool: those exist to be
-  // beaten by a tier, and ranking them against each other measures nothing.
+  // The ladder only: opponent-pool bots are not meant to be ranked against each other.
   const keys = BENCH_LADDER.map((b) => b.key)
   if (keys.length < 2) {
     console.error('need at least two registered bots to benchmark')
@@ -203,7 +181,7 @@ if (names.length >= 2) {
 
 const illegal = Object.entries(bad).filter(([, n]) => n > 0)
 if (illegal.length) {
-  console.log('\nILLEGAL MOVES (bot fell back to random — results are not trustworthy):')
+  console.log('\nILLEGAL MOVES (bot fell back to random, so these results are unreliable):')
   for (const [k, n] of illegal) console.log(`  ${k}: ${n}`)
 }
 console.log(`\ndone in ${((Date.now() - started) / 1000).toFixed(1)}s`)

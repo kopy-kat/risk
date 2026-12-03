@@ -2,11 +2,6 @@
  * Soak test: bot-vs-bot Kessel games, invariants checked after every move.
  *
  *   npm run sim:kessel -- 200
- *
- * The assertions in `test-kessel.ts` pin rules that were written down. This exists
- * for the states nobody thought to write down — a formation standing on ground its
- * owner does not hold, a stack past what the terrain will take, a battle that ends
- * without a winner or carries on after one.
  */
 import { kessel } from '../src/games/kessel'
 import { HQS_PER_SIDE, REPLACEMENT_TURNS } from '../src/games/kessel/game'
@@ -63,7 +58,7 @@ function check(s: KesselState, where: string) {
     for (const id of Object.keys(s.orders)) {
       const f = s.formations.find((x) => x.id === Number(id))
       if (!f) fail('an order staged against a formation that is gone')
-      // A refit stands across turns, so the other side's can be on the board; nothing else of theirs can.
+      // A refit persists across turns, so it is the only order the other side can have staged.
       else if (f.owner !== s.current && s.orders[Number(id)].type !== 'refit') fail("the other side's order on the board")
     }
   }
@@ -113,8 +108,7 @@ for (let g = 0; g < GAMES; g++) {
     try {
       s = kessel.apply(s as never, move as never) as KesselState
     } catch (e) {
-      // Enumerating is the expensive call now that a formation can be sent
-      // anywhere it can reach, so it is only paid when something has gone wrong.
+      // legalMoves is expensive, so it only runs after a failed apply.
       const legal = kessel.legalMoves(s as never, v.current)
       violations.push(
         legal.length === 0

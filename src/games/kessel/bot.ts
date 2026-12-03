@@ -8,49 +8,24 @@ import { exploitReach, reachable, routeTo } from './movement'
 import { cutIf, depthMap, reconnectedIf, retreatOptions } from './supply'
 import type { Formation, FormationId, KesselState, Move, Order } from './types'
 
-/**
- * What separates one bot from another. Every tier is this same policy at
- * different settings — constrained doctrines rather than free optimisation, so a
- * bot reads as a commander with a view about war rather than a weighted sum, and
- * so the settings double as the space `npm run exploit` searches.
- */
 export interface Doctrine {
   key: string
   name: string
   blurb: string
-  /** local force ratio required before it will attack at all */
   attackRatio: number
-  /** how much it pays to close a ring rather than push a front */
   encirclement: number
-  /** cohesion below which a formation pulls out of the line to refit */
   refitBelow: number
-  /** pull toward objectives, against the pull of holding a solid front */
   objectivePull: number
-  /** tolerance for standing where supply is already strained */
   overreach: number
-  /**
-   * Appetite for hitting what has outrun its own supply. This is what makes a
-   * defensive doctrine something other than passivity: yielding ground is only a
-   * plan if you take it back from an enemy who can no longer hold it.
-   */
+  /** Appetite for attacking enemy formations that have outrun their supply. */
   counterattack: number
-  /**
-   * What a corps cut off from home is worth, a corps at a time — the enemy's, to
-   * cut by riding through its rear, and its own, to reconnect by throwing out
-   * whoever is sitting across the line.
-   */
+  /** Worth per corps of cutting an enemy's route home or reopening one of ours. */
   sever: number
-  /**
-   * How much it will give up to pull a corps out of a closing ring. None of the war's
-   * doctrines has any; it is what an enemy learns from a player who keeps pocketing it.
-   */
+  /** Worth of pulling a corps out of a closing ring; raised by adaptation in `adapt.ts`. */
   caution?: number
 }
 
-/**
- * How far each setting may go — the space `npm run exploit:kessel` searches, and the
- * bounds a doctrine that has learned from its opponent is held to.
- */
+/** The parameter space `npm run exploit:kessel` searches. */
 export const DOCTRINE_RANGE: Record<Exclude<keyof Doctrine, 'key' | 'name' | 'blurb' | 'caution'>, { lo: number; hi: number }> = {
   attackRatio: { lo: 0.8, hi: 2.5 },
   encirclement: { lo: 0, hi: 3 },
@@ -65,7 +40,7 @@ export const DOCTRINES: Doctrine[] = [
   {
     key: 'attrition',
     name: 'Attrition',
-    blurb: 'Broad frontal pressure. Takes ground where the odds are plain and holds what it takes.',
+    blurb: 'Broad frontal pressure. Attacks where the odds are clearly in its favour and holds what it takes.',
     attackRatio: 1.35,
     encirclement: 0.2,
     refitBelow: 35,
@@ -101,7 +76,7 @@ export const DOCTRINES: Doctrine[] = [
   {
     key: 'depth',
     name: 'Defence in Depth',
-    blurb: 'Gives nothing to a ring: walks out of a closing pocket, refits early, and strikes back at whatever comes on.',
+    blurb: 'Pulls corps out of closing pockets, refits early, and counterattacks whatever advances.',
     attackRatio: 0.9,
     encirclement: 1,
     refitBelow: 65,
@@ -115,7 +90,6 @@ export const DOCTRINES: Doctrine[] = [
 
 const provinceValue = (m: GameMap, p: ProvinceId) => m.province[p].vp * 2 + m.province[p].depot * 3
 
-/** Distance in provinces from every province to the nearest of `goals`. */
 function distanceTo(m: GameMap, goals: ProvinceId[]): Record<ProvinceId, number> {
   const dist: Record<ProvinceId, number> = {}
   for (const id of m.ids) dist[id] = Infinity
@@ -132,11 +106,7 @@ function distanceTo(m: GameMap, goals: ProvinceId[]): Record<ProvinceId, number>
   return dist
 }
 
-/**
- * Provinces that are somebody's last way out. Standing in one is worth more than
- * any amount of pushing on the front it belongs to, which is the whole reason the
- * bot understands envelopment rather than only ratios.
- */
+/** Enemy retreat routes with one or two ways out, weighted by what they would trap. */
 function chokePoints(m: GameMap, s: KesselState, me: PlayerId): Map<ProvinceId, number> {
   const out = new Map<ProvinceId, number>()
   for (const f of s.formations) {
@@ -150,15 +120,11 @@ function chokePoints(m: GameMap, s: KesselState, me: PlayerId): Map<ProvinceId, 
 }
 
 /**
- * Who a corps standing somewhere would cut off, read once a turn. Nothing on the
- * board moves while a side writes its orders, so every order it gives is priced
- * against the same answers, and working them out per order would cost a supply
- * trace for every province a corps can reach.
+ * Cached per turn: the board does not change while a side writes orders, and
+ * recomputing per order costs a supply trace for every reachable province.
  */
 interface Lines {
-  /** enemy corps that lose their route home if one of ours stands in the province */
   raid: Map<ProvinceId, FormationId[]>
-  /** ours without a route home that get one back if the enemy in the province is thrown out */
   relief(p: ProvinceId): number
 }
 
@@ -193,11 +159,8 @@ function linesFor(m: GameMap, s: KesselState, me: PlayerId): Lines {
 }
 
 /**
- * Where the headquarters go this turn: each in turn to whatever ground in reach
- * commands the most of the army the other one does not, a corps counting by its
- * strength and double on the contact line. Never into contact, where the next
- * assault overruns it. Staged even when the answer is to stay put, so the
- * question is asked once a turn rather than before every order.
+ * Never into contact, where the next assault overruns it. Staged even when staying put,
+ * so it is decided once a turn rather than before every order.
  */
 function hqMove(m: GameMap, s: KesselState, me: PlayerId): Move | null {
   const hqs = s.sides[me].hqs
@@ -209,8 +172,7 @@ function hqMove(m: GameMap, s: KesselState, me: PlayerId): Move | null {
   const mine = s.formations.filter((f) => f.owner === me)
   const covered = commandFrom(m, s, me, hqs.map((at, i) => s.hqOrders[i] ?? at).filter((_, i) => i !== hq))
   const canGo = hqReach(m, s, me, hq)
-  // Staying put is a legal relocation from ground the side holds, so an empty
-  // reach means this headquarters is somewhere the rules cannot send it from.
+  // Staying put is always legal from held ground, so this means the rules cannot move it at all.
   if (!canGo.has(hqs[hq])) return null
 
   let best = hqs[hq]
@@ -230,11 +192,6 @@ function hqMove(m: GameMap, s: KesselState, me: PlayerId): Move | null {
   return { type: 'moveHq', hq, to: best }
 }
 
-/**
- * The policy itself, for any settings — not just the three named ones. This is what
- * the exploitability search plays: it hill-climbs these parameters looking for a
- * setting the best doctrine has no answer to.
- */
 export function decideFor(
   doctrine: Doctrine,
   s: KesselState,
@@ -244,9 +201,7 @@ export function decideFor(
   const m = mapOf(s.mapId)
   const mine = s.formations.filter((f) => f.owner === me)
 
-  // A refit stands from one turn to the next. The doctrine only meant it for as
-  // long as the formation was below its own threshold and out of contact, so a
-  // standing one past that point is cleared and decided afresh.
+  // A refit order persists across turns; clear it once the formation recovers or is in contact.
   const stale = mine.find(
     (f) =>
       s.orders[f.id]?.type === 'refit' &&
@@ -264,13 +219,8 @@ export function decideFor(
   const spent = activationsUsed(s, me)
   const command = inCommand(m, s, me)
 
-  // The budget goes to the contact line first. Ordering formations in whatever
-  // sequence they happen to sit in the list spends it on rear areas and leaves
-  // the front standing still. Before even the line: whoever stands near valuable
-  // ground of ours that is empty with an enemy closing on it — left until the
-  // activations are spent, the rear is never garrisoned and a raid takes it —
-  // and whoever is in command, because an activation spent out of command buys
-  // nothing this turn.
+  // Activations are limited, so order the formations that need them most first:
+  // cornered, guarding empty threatened ground, in command, then in contact.
   const enemyAt = (p: ProvinceId) => s.formations.some((x) => x.at === p && x.owner !== me)
   const within2 = (p: ProvinceId, test: (q: ProvinceId) => boolean) =>
     (m.adjacency[p] ?? []).some((n) => test(n) || (m.adjacency[n] ?? []).some(test))
@@ -285,7 +235,6 @@ export function decideFor(
   )
   const guardian = (f: Formation) => threatened.size > 0 && within2(f.at, (q) => threatened.has(q))
   const inContact = (f: Formation) => (m.adjacency[f.at] ?? []).some(enemyAt)
-  // A cautious doctrine gets its cornered corps out before anything else.
   const cornered = (x: Formation) => (doctrine.caution ?? 0) > 0 && isCornered(m, s, x)
   const f = [...pending].sort(
     (a, b) =>
@@ -320,7 +269,6 @@ function orderFor(
   const friendlyAt = (p: ProvinceId) => s.formations.filter((x) => x.at === p && x.owner === me)
   const chokes = chokePoints(m, s, me)
   const lines = linesFor(m, s, me)
-  /** Enemy corps a march along `route` would leave with no way home. */
   const raidWorth = (route: ProvinceId[]) =>
     new Set(route.flatMap((p) => lines.raid.get(p) ?? [])).size * d.sever
 
@@ -328,10 +276,6 @@ function orderFor(
     return { type: 'refit' }
   }
 
-  // Ground of ours worth something, with nobody on it and an enemy two provinces
-  // away. A rear nobody garrisons is a rear a recon corps takes, railhead and
-  // all — so standing on it is worth about what the province is, whatever the
-  // doctrine thinks of the front.
   const enemyNear = (p: ProvinceId) =>
     (m.adjacency[p] ?? []).some(
       (n) => enemyAt(n).length > 0 || (m.adjacency[n] ?? []).some((nn) => enemyAt(nn).length > 0),
@@ -341,11 +285,7 @@ function orderFor(
       ? provinceValue(m, n) * 0.6
       : 0
 
-  // Holding is worth the entrenchment — and the ground, if this is the only
-  // formation between a valuable province and an enemy close enough to walk in.
   const alone = friendlyAt(f.at).length === 1
-  // With caution, a corps in contact with one way out or none is worth getting
-  // out: holding costs it, and any ground with two ways back is worth reaching.
   const caution = d.caution ?? 0
   const cornered = caution > 0 && isCornered(m, s, f)
   const openAt = (p: ProvinceId) =>
@@ -354,19 +294,13 @@ function orderFor(
     order: { type: 'hold' },
     score: dugInWorth(f) + (alone ? guardWorth(f.at, 0) : 0) - (cornered ? caution : 0),
   }
-  // Out of activations, the only orders left are the free ones.
   if (!afford) return best.order
 
-  // With every aim in hand the pull is back onto them: a side that has what it
-  // came for defends it rather than marching off to take ground it was never after.
+  // With every aim held, pull back onto them rather than toward nothing.
   const goals = s.sides[me].aims.filter((p) => s.owner[p] !== me)
   const pull = distanceTo(m, goals.length > 0 ? goals : s.sides[me].aims)
 
-  /**
-   * What reaching `n` from `from` along `route` would be worth — the same yardstick
-   * for a march and an exploitation. The route counts because a march takes the
-   * ground it crosses, so riding across a line cuts it as surely as stopping on it.
-   */
+  // The route counts because a march takes the ground it crosses, cutting lines on the way.
   const groundWorth = (from: ProvinceId, n: ProvinceId, route: ProvinceId[]) => {
     const closing = (chokes.get(n) ?? 0) * d.encirclement
     const advance = (pull[from] - pull[n]) * d.objectivePull
@@ -375,16 +309,13 @@ function orderFor(
       raidWorth(route)
   }
 
-  // An assault ordered out of command goes in a turn late, against whatever is
-  // standing there by then — which is not an assault anyone planned.
+  // Out of command an assault goes in a turn late, against whatever is there by then.
   if (commanded && f.supply >= 3) {
     for (const n of neighbours) {
       const defenders = enemyAt(n)
       if (defenders.length === 0) continue
 
-      // Everyone who could join this attack, not just whoever is stacked here —
-      // an assault is what several provinces do to one, and a formation weighing
-      // it alone always finds the odds against and never starts.
+      // Count everyone who could join; weighed alone, a formation rarely finds the odds.
       const help = s.formations.filter(
         (x) =>
           x.owner === me &&
@@ -401,8 +332,6 @@ function orderFor(
       if (ratio < d.attackRatio) continue
 
       const trapped = defenders.filter((x) => retreatOptions(m, s, x).length === 0).length
-      // What the enemy's supply was when they last drew it — which is what you can
-      // see of them, and the moment a counterattack is aimed at.
       const overextended = defenders.reduce((t, x) => t + (3 - x.supply), 0)
       const score =
         ratio +
@@ -413,8 +342,6 @@ function orderFor(
         raidWorth([n])
       if (score <= best.score) continue
 
-      // Where to ride on to if the ground falls: the best of what the assault
-      // would leave reachable, if it beats standing on the ground taken.
       let onward: ProvinceId | undefined
       let worth = 0
       const ride = exploitReach(m, s, f, n)
@@ -441,20 +368,14 @@ function orderFor(
   return best.order
 }
 
-
 const sameTarget = (o: Order, n: ProvinceId) => o.type === 'attack' && o.to === n
 
-/**
- * In contact, with one way out or none — the formation a ring is closing on. Not a
- * garrison on one of its side's aims: held ground counts at the peace whether or not
- * a ring has closed round it, so walking off it gives away what the ring could not.
- */
+// A garrison on its own aim is never cornered: the aim counts at the peace even inside a ring.
 const isCornered = (m: GameMap, s: KesselState, f: Formation) =>
   !s.sides[f.owner].aims.includes(f.at) &&
   (m.adjacency[f.at] ?? []).some((n) => s.formations.some((x) => x.at === n && x.owner !== f.owner)) &&
   retreatOptions(m, s, f).length <= 1
 
-/** Holding is worth more the longer it has been held — entrenchment is real value. */
 const dugInWorth = (f: Formation) => 0.5 + f.dug * 0.3
 
 export const KESSEL_BOTS: GameBot<KesselState, Move>[] = DOCTRINES.map((d) => ({

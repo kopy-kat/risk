@@ -10,8 +10,6 @@ import { arm, inf, rec } from './oob'
 
 for (const map of [kiev, bastogne, uranus, falaise, kursk]) registerMap(map as unknown as MapData)
 
-// Battles that belong to no campaign yet, each fought as a campaign of one.
-
 export const KIEV: Campaign = {
   id: 'kiev',
   name: 'Kiev 1941',
@@ -24,12 +22,12 @@ export const KIEV: Campaign = {
       date: 'September 1941',
       briefing:
         'Five Soviet armies stand on the Dnieper around Kyiv, and Stalin has forbidden them to ' +
-        'fall back. Your panzers are at both ends of the line — Guderian in the north at ' +
+        'fall back. Your panzers are at both ends of the line: Guderian in the north at ' +
         'Novhorod-Siverskyi, Kleist in the south at the Kremenchuk bridgehead. Drive them towards ' +
         'each other and meet behind Kyiv before the autumn mud. The city is only one objective: ' +
-        'most of the value is the ring itself — Lokhvytsia, where the pincers meet, and Romny, ' +
-        'Lubny and Pryluky that close it. Keep the roads behind your panzers held, or the ring ' +
-        'closes on them instead.',
+        'most of the value is in the ring: Lokhvytsia, where the pincers meet, and Romny, ' +
+        'Lubny and Pryluky that close it. Hold the roads behind your panzers, or they will be ' +
+        'cut off instead.',
       mapId: 'kiev',
       sides: ['Germany', 'Soviet Union'],
       held: [
@@ -95,10 +93,10 @@ export const BASTOGNE: Campaign = {
       name: 'Bastogne',
       date: 'December 1944',
       briefing:
-        'Out of the fog, three German armies have fallen on the quietest sector of your line: ' +
+        'Three German armies have attacked the quietest sector of your line: ' +
         'four tired divisions spread along the Our. They are going for the Meuse bridges at ' +
         'Dinant and Huy, and for Liège behind them, through the two road hubs they cannot go ' +
-        'round — St-Vith and Bastogne. Hold what you can, give ground where you must, and ' +
+        'round: St-Vith and Bastogne. Hold what you can, give ground where you must, and ' +
         'make them pay for every road: help is coming by rail from the north and from Patton ' +
         'in the south, and their fuel will not last.',
       mapId: 'bastogne',
@@ -148,7 +146,7 @@ export const URANUS: Campaign = {
   id: 'uranus',
   name: 'Uranus 1942',
   side: 'Soviet Union',
-  blurb: 'Ringing Stalingrad and holding the ring.',
+  blurb: 'Encircling Stalingrad and holding the ring.',
   missions: [
     {
       id: 'uranus@1',
@@ -157,8 +155,8 @@ export const URANUS: Campaign = {
       briefing:
         'The German Sixth Army has spent the autumn fighting for the ruins of Stalingrad, and ' +
         'its flanks along the Don and in the southern steppe are held by Romanian armies with ' +
-        'little armour. Break both flanks at once — from the Serafimovich and Kletskaya ' +
-        'bridgeheads in the north, from below Krasnoarmeysk in the south — and meet at Kalach. ' +
+        'little armour. Break both flanks at once, from the Serafimovich and Kletskaya ' +
+        'bridgeheads in the north and from below Krasnoarmeysk in the south, and meet at Kalach. ' +
         'Then hold the ring: Hoth will come up from Kotelnikovo to break it open.',
       mapId: 'uranus',
       sides: ['Soviet Union', 'Germany'],
@@ -226,8 +224,8 @@ export const FALAISE: Campaign = {
         'Hitler has thrown his armour west at Mortain, and it has stuck there. Two German armies ' +
         'now stand in a sack whose mouth is the Dives valley between Falaise and Argentan. The ' +
         'Canadians and the Poles are coming south from Caen, Patton\'s XV Corps north from Alençon: ' +
-        'meet at Trun and Chambois and the sack is shut. Falaise and Argentan are the hinges, the ' +
-        'mouth is the prize — and the SS panzer corps outside it will come back to prise it open.',
+        'meet at Trun and Chambois and the sack is shut. Hold Falaise and Argentan and close the ' +
+        'mouth; the SS panzer corps outside will counterattack to reopen it.',
       mapId: 'falaise',
       sides: ['Allies', 'Germany'],
       held: [
@@ -299,7 +297,7 @@ export const KURSK: Campaign = {
         'The Germans have waited all spring to cut off the Kursk salient, and you have spent the ' +
         'spring waiting for them. Model will come south from Oryol at Ponyri and Olkhovatka; ' +
         'Manstein\'s panzer corps north from Belgorod for Oboyan and Prokhorovka, to meet at Kursk. ' +
-        'Your line is thinner than your trenches: hold the fronts, keep the salient\'s neck open, ' +
+        'Your line is thin: hold the fronts, keep the salient\'s neck open, ' +
         'and the Steppe Front will come up by rail from Stary Oskol to strike their spearheads.',
       mapId: 'kursk',
       sides: ['Germany', 'Soviet Union'],

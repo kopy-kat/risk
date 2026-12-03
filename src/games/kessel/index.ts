@@ -8,7 +8,7 @@ import type { KesselState, Move } from './types'
 export const kessel: GameDef<KesselState, Move> = {
   key: 'kessel',
   name: 'Kessel',
-  blurb: 'Historical battles, one at a time. Cut the supply, break the cohesion, close the ring.',
+  blurb: 'Historical battles, one at a time. Cut supply, wear down cohesion and encircle the enemy.',
   rulesVersion: RULES_VERSION,
   create: (opts) => createGame(opts as KesselOptions),
   apply: applyMove,

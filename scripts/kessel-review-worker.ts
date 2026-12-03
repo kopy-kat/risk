@@ -1,11 +1,5 @@
-/**
- * Worker end of the Kessel review pool.
- *
- * The static imports are confined to `node:` builtins and the bare `tsx`
- * specifier for the reason `game-worker.ts` gives: a worker thread does not
- * inherit tsx's module hooks, so extensionless imports of project files fail
- * until `register()` has run.
- */
+// A worker thread does not inherit tsx's module hooks, so project files must be
+// imported dynamically after register(); static imports of them fail.
 import { parentPort } from 'node:worker_threads'
 import { register } from 'tsx/esm/api'
 

@@ -1,38 +1,5 @@
-/**
- * Pricing a turn of Kessel, without letting the jitter price it for you.
- *
- * Risk prices one move at a time and can do it analytically: the combat tables
- * are exact, so `src/review/price.ts` integrates over the outcome distribution
- * and never rolls anything. Kessel cannot be priced that way and does not need
- * to be, for two reasons.
- *
- * The first is that **the decision is not a move**. A player stages orders for up
- * to twenty-six formations and then presses one button, so the thing they chose
- * is the whole order set. Grading the orders one at a time would report a
- * concentrated assault as three separate mediocre attacks and an encirclement as
- * four moves that each achieved nothing.
- *
- * The second is that a turn resolves as a batch: attacks interact through
- * frontage, through who advances into what, and through whose line of retreat is
- * still open once everyone else has moved. There is no closed form for that. So
- * a candidate is resolved through the engine itself — and resolved several times,
- * under different generator states, and averaged.
- *
- * ── Why averaging is not the same as rolling ──────────────────────
- *
- * The ±15% on the cohesion bill is small and mostly harmless: it moves cohesion by
- * two or three points, which is worth a fortieth of a step. It is *occasionally*
- * enormous, because it decides whether a bill crosses the wear threshold that
- * costs a step, or drives cohesion to zero and pushes a formation off a province
- * it cannot leave. Those are the outcomes worth a corps.
- *
- * A single resolution therefore prices the roll, not the plan. Every candidate is
- * resolved under the *same* set of generator states, so the comparison between
- * them is paired and the common part of the noise cancels. Loss is computed from
- * those averages and never from what actually happened; luck is the difference
- * between what actually happened and that average, and is reported separately.
- * Neither is allowed anywhere near the other.
- */
+// A turn is priced as a whole order set through the engine, averaged over `SAMPLES` seeds
+// shared by every candidate so the comparison is paired.
 import type { PlayerId } from '../../engine/types'
 import { rngFrom } from '../../engine/rng'
 import { attackValue, defendValue, engage } from '../../games/kessel/combat'
@@ -45,39 +12,15 @@ import { reachable } from '../../games/kessel/movement'
 import { depthMap, retreatOptions, supplyStates } from '../../games/kessel/supply'
 import type { Formation, FormationId, KesselState, Order } from '../../games/kessel/types'
 
-/** A whole turn's orders — the thing a player actually chose. */
 export type OrderSet = Record<FormationId, Order>
 
-/**
- * How many generator states each candidate is resolved under.
- *
- * The jitter is lumpy rather than wide: nearly every resolution lands in the same
- * place and a few land a step or a surrender away. Five is enough to keep one of
- * those from deciding a comparison on its own, and the cost is linear.
- */
+// Enough that one outlying resolution can't decide a comparison; cost is linear.
 export const SAMPLES = 5
 
-/**
- * The force ratio below which an assault is not worth its own cohesion bill.
- *
- * Crossing the ground costs the attacker `ASSAULT_PREMIUM` — a factor of 1.4 —
- * so the two bills balance at about 1.18:1 and an attack below that spends more
- * readiness than it takes. A quarter over the balance point is the margin that
- * pays for the province as well. It is not a doctrine's threshold: the three of
- * them sit at 1.15, 1.30 and 1.35 either side of this, and this is what the rules
- * say rather than what any of them believes.
- */
+// `ASSAULT_PREMIUM` (1.4) makes the cohesion bills break even near 1.18:1; this adds a
+// margin for the province. Set by the rules, not by any doctrine's threshold.
 export const WORTHWHILE_RATIO = 1.25
 
-/**
- * The recurring ways a turn of Kessel is thrown away.
- *
- * Each one is a real operational lesson and — the part that matters — each one is
- * priced by its own counterfactual rather than by an attribution. Every fault
- * below has a candidate order set that fixes *only* that, so "this cost you 4.2"
- * means "your own orders with this one thing changed were worth 4.2 more", which
- * is a claim the player can check by looking at the board.
- */
 export type KesselFault =
   | 'thin-odds'
   | 'culmination'
@@ -95,60 +38,37 @@ export const KESSEL_FAULT_LABEL: Record<KesselFault, string> = {
   dispersal: 'attacking in too many places at once',
 }
 
-/**
- * One order set worth comparing against, and what it was meant to show.
- *
- * A candidate is either a whole alternative plan — what a doctrine would have
- * ordered from the same board — or the player's own orders with one thing
- * changed. The second kind is what turns a score into advice: "this, but without
- * the attack on Kiev" is something to do differently, and "Maneuver was worth six
- * more" is not.
- */
+// Either a doctrine's whole plan or the player's orders with one thing changed.
 export interface Candidate {
   key: string
-  /** how the review names it */
   label: string
   orders: OrderSet
-  /** the fault this candidate exists to price, when it is a fix for one */
+  /** set when the candidate is a fix for one fault */
   fault: KesselFault | null
-  /** the instruction, when it is a fix */
   advice: string
   value: number
 }
 
-/** One assault, grouped and capped exactly the way `resolveTurn` will do it. */
+/** grouped and capped exactly as `resolveTurn` does */
 export interface Assault {
   to: ProvinceId
-  /** everyone ordered in, before the frontage cap */
+  /** before the frontage cap */
   sent: Formation[]
-  /** the ones the borders admit — what the engine will actually fight with */
   committed: Formation[]
   defenders: Formation[]
   ratio: number
-  /** defenders with nowhere to fall back to: an assault that kills rather than pushes */
+  /** defenders with no retreat, who are destroyed rather than pushed back */
   trapped: number
 }
 
-/**
- * Generator states to resolve a candidate under.
- *
- * Derived from the turn rather than drawn, so a game reviews identically however
- * often it is opened — and shared across every candidate at one decision, so the
- * comparison between them is paired.
- */
+// Derived from the turn so reviews repeat, and shared across candidates so they are paired.
 export function seedsFor(base: number): number[] {
   const out: number[] = []
   for (let k = 1; k <= SAMPLES; k++) out.push(Math.imul(base + k, 2654435761) | 0)
   return out
 }
 
-/**
- * The board this order set produces, under one generator state.
- *
- * `record` is off and the log is dropped: a hypothetical turn is scored, never
- * replayed or read back, and copying a long game's move list for each of sixty
- * resolutions a turn is the whole cost of doing it the expensive way.
- */
+// `record` off and log dropped: a hypothetical turn is never replayed, and copying the move list is costly.
 export function resolveOnce(s: KesselState, orders: OrderSet, seed: number): KesselState {
   return applyMove(
     { ...s, orders, rngState: seed, record: false, moves: [], log: [] },
@@ -156,7 +76,6 @@ export function resolveOnce(s: KesselState, orders: OrderSet, seed: number): Kes
   )
 }
 
-/** What an order set is worth, averaged over the jitter rather than exposed to it. */
 export function valueOf(
   s: KesselState,
   orders: OrderSet,
@@ -168,13 +87,7 @@ export function valueOf(
   return sum / seeds.length
 }
 
-/**
- * What a doctrine would have ordered from this same board.
- *
- * Played out order by order through `applyMove`, because `decideFor` reads the
- * orders staged so far — an assault is several formations agreeing on a target,
- * and a doctrine asked for twenty-six independent opinions would never mass.
- */
+// Staged one order at a time because `decideFor` reads earlier orders to mass an assault.
 export function doctrineOrders(
   doctrine: (typeof DOCTRINES)[number],
   s: KesselState,
@@ -194,16 +107,13 @@ export function doctrineOrders(
     try {
       cur = applyMove(cur, move)
     } catch {
-      // A doctrine that offers something illegal contributes the orders it had
-      // already given rather than nothing — the alternative is silently dropping
-      // a whole candidate and comparing the player against a shorter list.
+      // keep the orders given so far rather than dropping the candidate
       break
     }
   }
   return cur.orders
 }
 
-/** Attacks as the engine will group them: by target, capped by the frontage between. */
 export function assaultsIn(
   m: GameMap,
   s: KesselState,
@@ -237,13 +147,7 @@ export function assaultsIn(
   return out
 }
 
-/**
- * The board this turn's *moves* would produce, before anyone fights on it.
- *
- * Supply is drawn on the ground you end the turn standing on, so this is what a
- * culminating point has to be measured against: a spearhead that outruns its
- * trucks has done so the moment it arrives, not after the battle.
- */
+// Supply is drawn where a formation ends the turn, so culmination is measured here.
 export function projectMoves(s: KesselState, orders: OrderSet): KesselState {
   const owner = { ...s.owner }
   const formations = s.formations.map((f) => {
@@ -255,9 +159,7 @@ export function projectMoves(s: KesselState, orders: OrderSet): KesselState {
   return { ...s, owner, formations }
 }
 
-// ───────────────────────── the alternatives ─────────────────────────
-
-/** Orders that leave a formation free to be given a different one. */
+/** orders that leave a formation free to be given another */
 const idle = (o: Order | undefined) => !o || o.type === 'hold' || o.type === 'refit'
 
 const withOrder = (orders: OrderSet, id: FormationId, order: Order): OrderSet => ({
@@ -271,13 +173,7 @@ const adjacentEnemy = (m: GameMap, s: KesselState, f: Formation): boolean =>
 const roomAt = (m: GameMap, s: KesselState, p: ProvinceId): number =>
   STACK_LIMIT[m.province[p].terrain] - s.formations.filter((f) => f.at === p).length
 
-/**
- * Where a formation already inside a closed ring can still go.
- *
- * A pocket is closed against *retreat*, which needs ground you hold — but a
- * formation can still be ordered forward into empty ground the enemy owns, and
- * moving there takes it. Breaking out is sometimes the only order left.
- */
+// Retreat needs friendly ground, but a move into empty enemy ground takes it.
 function breakoutFor(m: GameMap, s: KesselState, f: Formation): ProvinceId | null {
   for (const n of m.adjacency[f.at] ?? []) {
     if (s.formations.some((x) => x.at === n && x.owner !== f.owner)) continue
@@ -287,23 +183,11 @@ function breakoutFor(m: GameMap, s: KesselState, f: Formation): ProvinceId | nul
   return null
 }
 
-/**
- * Cohesion below which a formation out of supply and out of contact is wasting
- * the turn. Above it a refit buys little and holding may be worth the entrenchment.
- */
 const IDLE_COHESION = 75
 
-/** How many separate targets makes a turn worth asking the concentration question about. */
 const DISPERSAL_TARGETS = 3
 
-/**
- * The player's own orders with one thing put right, one candidate per thing.
- *
- * These are the whole reason the reviewer can say anything useful. A doctrine's
- * plan says the turn could have gone better; a perturbation says *what to change*,
- * and because it differs from what was played in exactly one respect, the gap
- * between the two prices that one respect and nothing else.
- */
+// Each differs from the played orders in exactly one respect, so the gap prices that respect.
 export function perturbations(
   m: GameMap,
   s: KesselState,
@@ -314,9 +198,7 @@ export function perturbations(
   const name = (p: ProvinceId) => m.province[p].name
   const assaults = assaultsIn(m, s, played, me)
 
-  // ── attacking below the odds that pay ──
-  // A ring already closed is worth forcing at any odds — beaten there, a formation
-  // surrenders — so an assault on a defender with nowhere to go is never thin.
+  // A trapped defender surrenders when beaten, so attacking it is never thin.
   const thin = assaults
     .filter((a) => a.ratio < WORTHWHILE_RATIO && a.trapped === 0)
     .sort((a, b) => a.ratio - b.ratio)
@@ -329,9 +211,9 @@ export function perturbations(
       label: `your orders without the attack on ${name(a.to)}`,
       orders: holdAll(played, a.sent),
       fault: 'thin-odds',
-      advice: `Call off ${name(a.to)} — it went in at ${a.ratio.toFixed(2)}:1, under the ${WORTHWHILE_RATIO.toFixed(
+      advice: `Call off ${name(a.to)}: it went in at ${a.ratio.toFixed(2)}:1, under the ${WORTHWHILE_RATIO.toFixed(
         2,
-      )}:1 an assault has to clear to pay for itself.`,
+      )}:1 an assault needs to pay for itself.`,
     })
   }
   if (thin.length > 1) {
@@ -344,9 +226,6 @@ export function perturbations(
     })
   }
 
-  // ── the culminating point ──
-  // Measured on the board the moves produce, not on the one they left: what a
-  // formation draws is decided by where it ends the turn.
   const after = supplyStates(m, projectMoves(s, played), me)
   const culminating = s.formations.filter((f) => {
     const order = played[f.id]
@@ -369,10 +248,6 @@ export function perturbations(
     })
   }
 
-  // ── strained and idle: refit it ──
-  // Refitting is worth eighteen points of cohesion over standing still, and a
-  // formation that cannot attack and has nobody to hold against is giving up
-  // exactly that for nothing.
   const strained = s.formations.filter(
     (f) =>
       f.owner === me &&
@@ -389,19 +264,12 @@ export function perturbations(
       fault: 'idle-strained',
       advice: `Refit ${name(strained[0].at)}${
         strained.length > 1 ? ` and ${strained.length - 1} more` : ''
-      } — out of supply, out of contact and spending the turn on nothing.`,
+      }: out of supply, out of contact and doing nothing this turn.`,
     })
   }
 
-  // ── strained and idle: walk it back down the chain ──
-  //
-  // The other half of the same fault, and the more expensive one. A formation
-  // whose chain has failed is not merely unable to attack, it is decaying where
-  // it stands — and supply is drawn on the ground you end the turn on, so the
-  // nearest ground back on the chain is an order, not a plan. Anywhere within
-  // reach counts, not only next door: a corps two provinces from its chain is
-  // exactly the one about to be sealed off, and one already marching somewhere
-  // that is no nearer its railheads is as stranded as one standing still.
+  // Anywhere reachable and nearer the railheads counts, and a move that gets no nearer
+  // is as stranded as standing still.
   const depth = depthMap(m, s, me)
   const stranded = s.formations
     .map((f) => {
@@ -429,7 +297,6 @@ export function perturbations(
     })
   }
 
-  // ── the pocket you didn't close ──
   for (const e of nearlyTrapped(m, s, me).slice(0, 2)) {
     const closer = s.formations
       .filter(
@@ -440,8 +307,6 @@ export function perturbations(
           idle(played[f.id]),
       )
       .sort((a, b) => b.strength - a.strength)[0]
-    // Somebody already standing in the last way out closes it for free; only an
-    // opening nobody was sent to is a miss.
     if (!closer) continue
     if (Object.values(played).some((o) => o.type === 'move' && o.to === e.escape)) continue
     out.push({
@@ -449,23 +314,16 @@ export function perturbations(
       label: `your orders, plus closing ${name(e.escape)}`,
       orders: withOrder(played, closer.id, { type: 'move', to: e.escape }),
       fault: 'missed-pocket',
-      advice: `The corps in ${name(e.formation.at)} had one way out — ${name(
+      advice: `The corps in ${name(e.formation.at)} had one way out, ${name(
         e.escape,
-      )} — and ${name(
+      )}, and ${name(
         closer.at,
       )} could have stood in it. Beaten in a pocket, a formation surrenders instead of falling back.`,
     })
   }
 
-  // ── standing where you cannot fall back ──
-  //
-  // Deliberately narrow. On a dense front nearly every formation in contact has
-  // exactly one road behind it, so flagging that flags the whole line every turn
-  // — and prices it, because pulling a line back costs nothing at one ply that
-  // the enemy has not yet done. A habit reported wrongly is worse than one left
-  // out, so this is the ring already closed and nothing else: in contact, no line
-  // of retreat at all, and a way out still open because the ground beyond it is
-  // empty.
+  // Only formations with no retreat at all: on a dense front nearly everything has just
+  // one road back, and flagging that would flag the whole line every turn.
   const escapes = s.formations
     .map((f) => {
       if (f.owner !== me || !idle(played[f.id])) return null
@@ -490,7 +348,6 @@ export function perturbations(
     })
   }
 
-  // ── attacking in too many places at once ──
   if (assaults.length >= DISPERSAL_TARGETS) {
     const best = [...assaults].sort((a, b) => b.ratio - a.ratio)[0]
     let orders = played
@@ -515,7 +372,7 @@ export function perturbations(
         redirected > 0
           ? `${redirected} of those formations could have gone in at ${name(best.to)} instead`
           : `Only ${name(best.to)} was worth forcing`
-      } — mass has to be aimed, not merely amassed.`,
+      }.`,
     })
   }
 
@@ -524,11 +381,9 @@ export function perturbations(
 
 export interface NearPocket {
   formation: Formation
-  /** the single province it can still fall back to */
   escape: ProvinceId
 }
 
-/** Enemy formations one order away from having nowhere to go. */
 export function nearlyTrapped(m: GameMap, s: KesselState, me: PlayerId): NearPocket[] {
   const out: NearPocket[] = []
   for (const f of s.formations) {
@@ -539,13 +394,7 @@ export function nearlyTrapped(m: GameMap, s: KesselState, me: PlayerId): NearPoc
   return out.sort((a, b) => b.formation.strength - a.formation.strength)
 }
 
-/**
- * Everything worth comparing this turn's orders against, priced.
- *
- * Three whole plans and a handful of one-change edits. The played set is priced
- * on the same seeds as the rest, so it is compared against them and not against
- * what the dice happened to do to it.
- */
+// The played set is priced on the same seeds as the rest, not by what actually happened.
 export function priceTurn(
   s: KesselState,
   played: OrderSet,
@@ -554,8 +403,6 @@ export function priceTurn(
 ): { played: Candidate; candidates: Candidate[] } {
   const m = mapOf(s.mapId)
   const seeds = seedsFor(base)
-  // Seeded off the turn, so a doctrine's own coin flips are the same every time
-  // this game is opened.
   const rng = rngFrom((base ^ 0x5eed) | 0)
   const rand = () => rng.next()
 

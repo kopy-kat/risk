@@ -1,11 +1,5 @@
-/**
- * Worker end of the game pool. Plays batches of jobs and posts the outcomes back.
- *
- * The static imports here are deliberately confined to `node:` builtins and the
- * bare `tsx` specifier: a worker thread does not inherit tsx's module hooks, so
- * extensionless imports of project files fail until `register()` has run. Hence
- * the dynamic import below — moving it to the top of the file breaks the pool.
- */
+// A worker thread does not inherit tsx's module hooks, so project files must be
+// imported dynamically after register(); static imports of them fail.
 import { parentPort } from 'node:worker_threads'
 import { register } from 'tsx/esm/api'
 
@@ -16,7 +10,6 @@ const { fallbacks, resetFallbacks } = await import('../src/bots/play')
 const kessel = await import('../src/games/kessel/play')
 
 export interface Batch {
-  /** indices into the parent's job list, so outcomes can be reassembled in order */
   at: number[]
   jobs: import('./match').Job[]
 }

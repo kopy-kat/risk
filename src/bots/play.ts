@@ -2,18 +2,10 @@ import { applyMove, legalMoves } from '../engine/game'
 import type { GameState } from '../engine/types'
 import type { Bot } from './types'
 
-/** Counts of bots that returned something illegal, keyed by bot. */
 export const fallbacks: Record<string, number> = {}
 
-/**
- * Advance the game by one bot decision. A bot that returns an illegal move (or
- * throws) falls back to a random legal one, so an experimental agent can never
- * wedge a game — it just plays badly.
- *
- * That fallback also hides bugs: a bot throwing on every turn would quietly play
- * at random and still finish games. So every fallback is counted, and `strict`
- * turns them into errors for tests and benchmarks.
- */
+// An illegal move falls back to a random legal one. That hides bugs, so fallbacks
+// are counted and `strict` throws instead.
 export function stepBot(
   state: GameState,
   bot: Bot,

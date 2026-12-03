@@ -1,17 +1,3 @@
-/**
- * The Kessel reviewer's arithmetic, asserted.
- *
- * Two kinds of thing are checked here. The evaluation and the fault detectors are
- * pinned on a synthetic grid, for the reason `test-kessel.ts` gives: a rule that
- * only holds on one arrangement of provinces is not a rule. The properties that
- * make a review trustworthy — loss floored at zero, loss blind to the roll, luck
- * averaging to nothing, the same war judged the same way twice — are asserted on
- * real bot games on the real map, because those are properties of the whole
- * pipeline rather than of any one function.
- *
- * `npm run review-check:kessel` is the other half, and answers a different
- * question: not "is this correct" but "does it measure skill".
- */
 import { rngFrom } from '../src/engine/rng'
 import type { PlayerId } from '../src/engine/types'
 import { rulesFor } from '../src/games'
@@ -37,14 +23,12 @@ const ok = (cond: boolean, what: string) => {
 }
 const eq = <T>(got: T, want: T, what: string) => {
   if (Object.is(got, want)) passed++
-  else failures.push(`${what} — got ${String(got)}, wanted ${String(want)}`)
+  else failures.push(`${what}: got ${String(got)}, wanted ${String(want)}`)
 }
 const near = (got: number, want: number, tol: number, what: string) => {
   if (Math.abs(got - want) <= tol) passed++
-  else failures.push(`${what} — got ${got.toFixed(3)}, wanted ${want} ± ${tol}`)
+  else failures.push(`${what}: got ${got.toFixed(3)}, wanted ${want} ± ${tol}`)
 }
-
-// ─────────────────────────── the grid ───────────────────────────
 
 const W = 7
 const H = 3
@@ -113,7 +97,6 @@ function split(): Record<string, PlayerId> {
 const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSet, me: PlayerId) =>
   new Set(perturbations(m, s, orders, me).map((c) => c.fault).filter(Boolean) as KesselFault[])
 
-// ── the evaluation reads a position from one side ───────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const s = stateOn(m.id, split(), [corps(0, id(2, 1)), corps(1, id(4, 1))])
@@ -126,7 +109,6 @@ const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSe
     'a stalemate is worth the position and nothing more')
 }
 
-// ── war aims dominate everything else it weighs ─────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3, vp: 3 } })
   const owner = split()
@@ -144,11 +126,10 @@ const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSe
   const extraCorps = { ...withAim, formations: [...withAim.formations, corps(0, id(2, 0))] }
   ok(
     evaluate(held, 0) > evaluate(extraCorps, 0),
-    'and worth more than an extra formation — the win condition outranks the army',
+    'and worth more than an extra formation: the win condition outranks the army',
   )
 }
 
-// ── supply, cohesion and a closed ring all price ────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const all: Record<string, PlayerId> = {}
@@ -181,10 +162,8 @@ const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSe
   )
 }
 
-// ── the fault detectors, on the grid ────────────────────────────────
 {
-  // An assault at even strength across open ground, with the defender free to
-  // fall back: under the odds an attack has to clear to pay for itself.
+  // An even assault across open ground against a defender free to fall back.
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
   owner[id(3, 1)] = 0
@@ -201,8 +180,7 @@ const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSe
 }
 
 {
-  // Advancing to the end of the chain, where supply gives out and the formation
-  // arrives unable to attack.
+  // Advancing to the end of the chain, where supply gives out.
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner: Record<string, PlayerId> = {}
   for (const p of m.ids) owner[p] = 0
@@ -220,7 +198,6 @@ const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSe
 }
 
 {
-  // An enemy formation with one way out, and a corps standing next to it.
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
   // The ring is closed except for p5_1, and a corps of ours stands beside it.
@@ -281,8 +258,6 @@ const faultsOf = (m: ReturnType<typeof fixture>, s: KesselState, orders: OrderSe
   ok(faultsOf(m, s, orders, 0).has('dispersal'), 'three assaults at once is named as dispersal')
 }
 
-// ─────────────── the properties, on real games ───────────────
-
 const BOTS = Object.fromEntries(KESSEL_BOTS.map((b) => [b.key, b]))
 
 function playRecord(order: string[], scenario: string, seed: number, cap = 100): GameRecord {
@@ -311,12 +286,11 @@ const all = reviews.flatMap((r) => r.judgements)
 ok(all.length > 50, `there are three battles' worth of decisions to check, got ${all.length}`)
 ok(reviews.every((r) => r.error === null), 'the records replay against the rules as they stand')
 
-// ── loss is never negative ──
 eq(all.filter((j) => j.loss < 0).length, 0, 'loss is never negative')
 eq(
   all.filter((j) => j.evBest < j.evPlayed - 1e-9).length,
   0,
-  'the best candidate is never worse than the played one — the played set is in the comparison',
+  'the best candidate is never worse than the played one, since the played set is in the comparison',
 )
 eq(
   all.filter((j) => j.findings.some((f) => f.cost < 0 || !f.advice)).length,
@@ -324,10 +298,7 @@ eq(
   'every named fault carries a cost of its own and something to do about it',
 )
 
-// ── loss is blind to the roll ──
-// The one property that makes the split trustworthy. Pricing reads the board the
-// orders were written on and resolves it under its own seeds, so the generator
-// state the game actually carried cannot reach it. Assert it rather than trust it.
+// Pricing resolves under its own seeds, so the game's generator state must not reach it.
 {
   const r = reviews[0]
   const j = r.judgements.find((x) => x.loss > 0.5) as (typeof r.judgements)[number]
@@ -343,25 +314,14 @@ eq(
   )
 }
 
-// ── a deliberately terrible order set prices worse than a doctrine's ──
-//
-// Two ways of throwing a turn away, both built without reference to anything the
-// reviewer detects: a headlong assault, where every formation in contact charges
-// the strongest stack it can see whatever the odds, and a general rout, where the
-// whole army walks back down its own supply chain and gives up the front.
-//
-// Not asserted on every single board, and the reason is worth keeping: a turn is
-// priced one ply deep, and one ply after a headlong assault a few provinces have
-// changed hands and nobody has counterattacked yet. On a board where the enemy is
-// thin the charge really is the better turn, and a check that demanded otherwise
-// would be demanding the evaluation lie.
+// Not asserted on every board: a turn is priced one ply deep, and against a thin enemy
+// a headlong charge really is the better turn.
 {
   let boards = 0
   const win = { assault: 0, rout: 0 }
   const gap = { assault: 0, rout: 0 }
 
-  // All three battles rather than one: over two dozen boards a proportion moves by a
-  // board either way with whichever game happened to be played.
+  // All three battles, so the proportions don't hinge on one game.
   for (const [r, j] of reviews.flatMap((r) => r.judgements.slice(0, 20).map((j) => [r, j] as const))) {
     const s = r.replay.states[j.index]
     const m = mapOf(s.mapId)
@@ -370,8 +330,7 @@ eq(
     const strengthAt = (p: string) =>
       s.formations.filter((v) => v.at === p).reduce((n, v) => n + v.strength, 0)
 
-    // Built only from formations in command: an order out of command is carried
-    // out next turn, so a charge that includes them is smaller than it looks.
+    // Only formations in command: an order out of command is carried out next turn.
     const command = inCommand(m, s, j.player)
     const assault: OrderSet = {}
     const rout: OrderSet = {}
@@ -389,8 +348,7 @@ eq(
         .sort((x, y) => depth[x] - depth[y])[0]
       rout[f.id] = back ? { type: 'move', to: back } : { type: 'hold' }
     }
-    // On a board where nothing of ours is in contact, "charge everything" is the
-    // same turn as "hold everything" and the comparison says nothing.
+    // With little in contact, charging is nearly the same turn as holding.
     if (Object.values(assault).filter((o) => o.type === 'attack').length < 3) continue
 
     const rng = rngFrom(j.commit | 0)
@@ -404,10 +362,7 @@ eq(
   }
 
   ok(boards >= 10, `there are boards with something to throw away on, got ${boards}`)
-  // Both floors sit under what these rules produce — nine in ten for the rout,
-  // about two thirds for the charge — rather than at it: this is a guard against
-  // the evaluation drifting, not a record of today's number. The wide margin
-  // below is the claim being made.
+  // Floors sit below current results to catch drift; the margin check below is the claim.
   ok(
     win.rout >= boards * 0.85,
     `giving up the front prices worse than a doctrine's turn on ${win.rout}/${boards} boards`,
@@ -416,18 +371,16 @@ eq(
     win.assault >= boards * 0.6,
     `charging every stack in reach prices worse on ${win.assault}/${boards} boards`,
   )
-  // Over two steps a turn is most of a corps. The charge's margin is the thinner
-  // one because a corps it leaves cut off still fights on its stocks for a turn,
+  // The charge's margin is thinner: a corps it cuts off fights on its stocks for a turn,
   // and one ply does not see them run out.
   ok(
     gap.rout / boards > 2.5 && gap.assault / boards > 2.5,
-    `and both by a wide margin — rout ${(gap.rout / boards).toFixed(1)}, assault ${(
+    `and both by a wide margin: rout ${(gap.rout / boards).toFixed(1)}, assault ${(
       gap.assault / boards
     ).toFixed(1)} steps a turn`,
   )
 }
 
-// ── the same war reviews identically twice ──
 {
   const again = reviewKesselGame(games[0], { players: [0, 1] })
   eq(
@@ -437,7 +390,6 @@ eq(
   )
 }
 
-// ── luck averages to nothing; loss does not ──
 {
   const lucks = all.map((j) => j.luck)
   const mean = lucks.reduce((a, b) => a + b, 0) / lucks.length
@@ -445,12 +397,12 @@ eq(
   const se = Math.sqrt(variance / lucks.length)
   ok(
     Math.abs(mean) <= Math.max(0.25, 2 * se),
-    `luck averages to nothing over ${lucks.length} turns — got ${mean.toFixed(3)} ± ${(2 * se).toFixed(3)}`,
+    `luck averages to nothing over ${lucks.length} turns, got ${mean.toFixed(3)} ± ${(2 * se).toFixed(3)}`,
   )
   const meanLoss = all.reduce((a, j) => a + j.loss, 0) / all.length
   ok(
     meanLoss > 0.25,
-    `loss does not, because it is a maximum over alternatives — got ${meanLoss.toFixed(3)}`,
+    `loss does not, because it is a maximum over alternatives, got ${meanLoss.toFixed(3)}`,
   )
   ok(
     all.some((j) => Math.abs(j.luck) > 1),
@@ -458,7 +410,6 @@ eq(
   )
 }
 
-// ── a turn that ends the war prices above every alternative ─────────
 {
   // The last province of value is ours, so the peace has something to score on.
   const m = fixture({ [id(0, 1)]: { depot: 3, vp: 2 }, [id(6, 1)]: { depot: 3 } })

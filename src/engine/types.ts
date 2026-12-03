@@ -3,11 +3,11 @@ import type { TerritoryId } from './board'
 export type PlayerId = number
 
 export type Phase =
-  /** initial placement — everyone drops one army at a time, in turn order */
+  /** one army at a time, in turn order */
   | 'setup'
   | 'deploy'
   | 'attack'
-  /** a battle was won; the attacker must choose how many armies advance */
+  /** after a capture: the attacker picks how many armies advance */
   | 'occupy'
   | 'fortify'
   | 'gameOver'
@@ -25,18 +25,13 @@ export interface SeatConfig {
   name: string
   /** bot registry key, or null for a human seat */
   bot: string | null
-  /**
-   * Palette slot, if it should differ from the seat index. Turn order is the seat
-   * index and gets shuffled, so a player's colour has to be able to travel with
-   * them — otherwise you pick Crimson in setup and start the game as Jade.
-   */
+  /** Turn order shuffles seats, so the colour has to travel with the player. */
   color?: number
 }
 
 export interface Player {
   id: PlayerId
   name: string
-  /** index into the six-colour palette */
   color: number
   /** bot registry key, or null for a human seat */
   bot: string | null
@@ -56,12 +51,6 @@ export interface BattleResult {
   captured: boolean
 }
 
-/**
- * Set after a capture. The attacker's dice count has *already* advanced into the
- * captured territory (so no territory is ever left holding zero armies); this
- * tracks how many *additional* armies may follow.
- */
-/** Summary of a blitz — many rounds resolved as one move. */
 export interface BlitzResult {
   from: TerritoryId
   to: TerritoryId
@@ -71,10 +60,10 @@ export interface BlitzResult {
   captured: boolean
 }
 
+// The dice count has already advanced into the captured territory; min/max bound the armies that follow.
 export interface PendingOccupation {
   from: TerritoryId
   to: TerritoryId
-  /** armies already moved in as part of the capture */
   moved: number
   min: number
   max: number
@@ -84,14 +73,11 @@ export interface LogEntry {
   turn: number
   player: PlayerId | null
   text: string
-  /**
-   * Consecutive entries sharing a key collapse into one line — six rolls against
-   * the same territory read as one assault, not six.
-   */
+  /** consecutive entries sharing a key collapse into one line */
   key?: string
-  /** running totals behind a collapsed line, so it can be rewritten as it grows */
+  /** running totals, so a collapsed line can be rewritten as it grows */
   tally?: { rounds: number; attackerLoss: number; defenderLoss: number }
-  /** who lost ground here — lets an agent remember who hit it, without parsing text */
+  /** lets an agent see who hit it without parsing text */
   victim?: PlayerId
 }
 
@@ -102,42 +88,24 @@ export interface GameState {
   phase: Phase
   current: PlayerId
   turn: number
-  /** armies in hand during the deploy phase */
   toDeploy: number
   deck: Card[]
   discard: Card[]
   setsTraded: number
   /** drives the end-of-turn card award */
   conqueredThisTurn: boolean
-  /** set to false once a fortify has been made this turn */
   canFortify: boolean
   pendingOccupation: PendingOccupation | null
   lastBattle: BattleResult | null
-  /** set alongside lastBattle when the attack was a blitz, cleared otherwise */
+  /** set with lastBattle for a blitz, cleared otherwise */
   lastBlitz: BlitzResult | null
   log: LogEntry[]
   /**
-   * Every move applied so far, in order. Together with the seed this *is* the
-   * game: `createGame` plus this list replays it exactly, dice included, because
-   * the generator state lives in here too.
-   *
-   * It lives in the state rather than beside it so undo stays correct for free —
-   * undo restores an earlier state, which carries the earlier move list. A list
-   * held next to the state would have to be rewound in lockstep, and wouldn't be.
-   *
-   * `clone` copies it, so `applyMove` is O(moves so far). Measured: 9.3 µs per
-   * move on an empty list against 21.8 µs at eight thousand moves, which is
-   * nothing across a real game (a long one is ~700 moves) and shows up only in
-   * the soak test's stalled outliers. Worth it for a record that can't drift out
-   * of step with the undo stack.
+   * With the seed, replays the game exactly. Kept in the state so undo rewinds it
+   * for free; `clone` copies it, so `applyMove` is O(moves so far).
    */
   moves: Move[]
-  /**
-   * Whether `moves` is being kept. Off, `applyMove` neither appends to the list
-   * nor copies it, which is what stops per-move cost growing with the length of
-   * the game — the benchmark plays hundreds of thousands of moves and replays
-   * none of them. Anything that will be saved, undone or reviewed needs it on.
-   */
+  /** Off skips appending to and copying `moves`. Anything saved, undone or reviewed needs it on. */
   record: boolean
   rngState: number
   winner: PlayerId | null

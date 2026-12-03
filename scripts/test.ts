@@ -1,7 +1,4 @@
-/**
- * Focused assertions for the rules that are easy to get quietly wrong.
- * Run with: npm test
- */
+// Run with: npm test
 import { TERRITORY_IDS, ADJACENCY, TERRITORIES_IN, CONTINENT_IDS, CONTINENTS } from '../src/engine/board'
 import { CASH_VALUES, cashValue, isValidSet, findSets } from '../src/engine/cards'
 import {
@@ -46,7 +43,6 @@ function ok(cond: boolean, what: string) {
   else failures.push(what)
 }
 
-// ── board integrity ──────────────────────────────────────────────
 eq(TERRITORY_IDS.length, 42, '42 territories')
 eq(CONTINENT_IDS.length, 6, '6 continents')
 eq(
@@ -67,7 +63,6 @@ eq(
 for (const [a, ns] of Object.entries(ADJACENCY))
   for (const n of ns) ok(ADJACENCY[n].includes(a), `adjacency symmetric: ${a} <-> ${n}`)
 
-// ── card cash-in: the progressive sequence, then +5 forever ───────
 eq(CASH_VALUES, [4, 6, 8, 10, 12, 15, 20, 25], 'cash table')
 eq(
   Array.from({ length: 12 }, (_, i) => cashValue(i)),
@@ -75,7 +70,6 @@ eq(
   'cash-in escalates by 5 past 25',
 )
 
-// ── set validity ─────────────────────────────────────────────────
 const card = (id: number, suit: Card['suit']): Card => ({ id, suit, territory: 'brazil' })
 ok(isValidSet([card(1, 'infantry'), card(2, 'infantry'), card(3, 'infantry')]), 'three of a kind is a set')
 ok(isValidSet([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery')]), 'one of each is a set')
@@ -85,15 +79,12 @@ ok(isValidSet([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'wild')]), 'wild
 ok(!isValidSet([card(1, 'infantry'), card(2, 'infantry')]), 'two cards is not a set')
 eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card(4, 'infantry')]).length, 2, 'finds both sets in a 4-card hand')
 
-// ── trading actually pays out, and escalates ─────────────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: 'easy' }], seed: 5 })
-  // fast-forward past initial placement
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
   eq(s.phase, 'deploy', 'setup ends in the deploy phase')
   eq(s.turn, 1, 'first turn is turn 1')
 
-  // hand the current player a known set, on territories they do not own
   const notMine = TERRITORY_IDS.find((t) => s.owner[t] !== s.current)!
   s.players[s.current].cards = [
     { id: 90, suit: 'infantry', territory: notMine },
@@ -107,8 +98,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(s.players[s.current].cards.length, 0, 'cards left the hand')
   eq(s.discard.length, 3, 'cards went to the discard pile')
 
-  // second set pays 6 into the pool; the +2 territory bonus never gets there, it
-  // garrisons the pictured territory on the spot
+  // The +2 territory bonus garrisons the pictured territory, not the pool.
   const mine = territoriesOf(s, s.current)[0]
   s.players[s.current].cards = [
     { id: 93, suit: 'infantry', territory: mine },
@@ -121,9 +111,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(s.toDeploy - before2, 6, 'the pool gets the cash-in and nothing else')
   eq(s.troops[mine] - garrison, 2, 'the +2 lands on the pictured territory')
 
-  // a set picturing two territories you hold puts the bonus on the one in contact
-  // with an enemy — two armies behind the lines would do nothing. Hand the player
-  // all of Australia so there is a genuine interior to pass over.
+  // All of Australia, so there is an interior territory for the bonus to pass over.
   const inAus = (t: TerritoryId) => TERRITORIES_IN.australia.includes(t)
   const interior = TERRITORIES_IN.australia.find((t) => ADJACENCY[t].every(inAus))!
   const border = TERRITORIES_IN.australia.find((t) => ADJACENCY[t].some((n) => !inAus(n)))!
@@ -143,7 +131,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(s.troops[interior], inner, 'the interior territory gets nothing')
 }
 
-// ── the set the UI cashes for you ────────────────────────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: 'easy' }], seed: 5 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
@@ -153,8 +140,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
 
   eq(bestTradeIn(s, p), null, 'nothing to cash with an empty hand')
 
-  // two sets available: three-of-a-kind on foreign ground, or a mixed one that
-  // includes a territory this player holds. The +2 bonus wins.
   s.players[p].cards = [
     { id: 90, suit: 'infantry', territory: notMine },
     { id: 91, suit: 'infantry', territory: notMine },
@@ -168,7 +153,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     'takes the set carrying the +2 territory bonus, and names where it lands',
   )
 
-  // same payout either way — then the wild is the one to keep
   s.players[p].cards = [
     { id: 90, suit: 'infantry', territory: notMine },
     { id: 91, suit: 'infantry', territory: notMine },
@@ -178,7 +162,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(bestTradeIn(s, p), { cards: [90, 91, 92], value: 4, bonusAt: null }, 'spends wilds last')
 }
 
-// ── the recap's log: repeated rolls collapse, earlier states don't move ──
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 5 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
@@ -198,7 +181,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(second.log[second.log.length - 1].tally?.rounds, 2, 'and the line counts both rounds')
   eq(JSON.stringify(first), snapshot, 'collapsing replaces the entry rather than editing history')
 
-  // a different target starts a fresh line
   const other = ADJACENCY[from].find((n) => s.owner[n] !== s.current && n !== to)
   if (other) {
     const third = applyMove({ ...second, troops: { ...second.troops, [from]: 30, [other]: 30 } },
@@ -207,7 +189,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   }
 }
 
-// ── reinforcement maths ──────────────────────────────────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 11 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
@@ -217,14 +198,12 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   const bonus = held.reduce((n, c) => n + CONTINENTS[c].bonus, 0)
   eq(reinforcementFor(s, 0), 7 + bonus, 'reinforcement = floor(terr/3) + continent bonuses')
 
-  // minimum of 3 even when nearly wiped out
   const stripped: GameState = { ...s, owner: { ...s.owner } }
   for (const t of TERRITORY_IDS) stripped.owner[t] = 1
   stripped.owner[TERRITORY_IDS[0]] = 0
   eq(reinforcementFor(stripped, 0), 3, 'reinforcement floors at 3')
 }
 
-// ── initial deployment: every army gets placed, one at a time ─────
 {
   const seats = [
     { name: 'A', bot: null },
@@ -239,7 +218,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     '3 players get 35 armies each, dealt plus reserve',
   )
 
-  // placement alternates between players who still have armies
   const seen: number[] = []
   while (s.phase === 'setup') {
     seen.push(s.current)
@@ -251,11 +229,9 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(total, 105, 'all 3x35 armies are on the board')
 }
 
-// ── combat never leaves a territory empty, and captures transfer ──
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 33 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
-  // find a border, stack it, and grind until something changes hands
   const from = territoriesOf(s, s.current).find((t) => ADJACENCY[t].some((n) => s.owner[n] !== s.current))!
   const to = ADJACENCY[from].find((n) => s.owner[n] !== s.current)!
   s = { ...s, troops: { ...s.troops, [from]: 40, [to]: 1 }, phase: 'attack', toDeploy: 0 }
@@ -273,14 +249,12 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(s.troops[occ.from], 1, 'moving the maximum leaves exactly 1 behind')
 }
 
-// ── blitz resolves many rounds as one move ────────────────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 77 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
   const from = territoriesOf(s, s.current).find((t) => ADJACENCY[t].some((n) => s.owner[n] !== s.current))!
   const to = ADJACENCY[from].find((n) => s.owner[n] !== s.current)!
 
-  // overwhelming odds: one blitz should finish the job
   s = { ...s, troops: { ...s.troops, [from]: 60, [to]: 3 }, phase: 'attack', toDeploy: 0 }
   const attacker = s.current
   s = applyMove(s, { type: 'blitz', from, to })
@@ -291,7 +265,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(s.lastBlitz!.captured, 'blitz summary says captured')
   ok(s.troops[from] >= 1 && s.troops[to] >= 1, 'blitz never empties a territory')
 
-  // hopeless odds: blitz spends itself down to a single army and stops
   let s2 = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 78 })
   while (s2.phase === 'setup') s2 = applyMove(s2, legalMoves(s2)[0])
   const f2 = territoriesOf(s2, s2.current).find((t) => ADJACENCY[t].some((n) => s2.owner[n] !== s2.current))!
@@ -306,7 +279,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     eq(s2.lastBlitz!.captured, false, 'failed blitz summary says not captured')
   }
 
-  // an attack needs 2 armies, blitz included
   let s3 = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 79 })
   while (s3.phase === 'setup') s3 = applyMove(s3, legalMoves(s3)[0])
   const f3 = territoriesOf(s3, s3.current).find((t) => ADJACENCY[t].some((n) => s3.owner[n] !== s3.current))!
@@ -317,14 +289,12 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(threw, 'blitz from a single army is rejected')
 }
 
-// ── spoils over the hand limit are cashed on the spot ─────────────
 {
   const seats = [{ name: 'A', bot: null }, { name: 'B', bot: null }, { name: 'C', bot: null }]
   let s = createGame({ seats, seed: 41 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
 
-  // A holds one territory next to C's last one, B holds the other 40 — so the
-  // kill takes C out without ending the game
+  // B holds the other 40, so the kill takes C out without ending the game.
   const [attacker, victim] = [0, 2]
   const from = TERRITORY_IDS[0]
   const to = ADJACENCY[from][0]
@@ -333,7 +303,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   for (const t of TERRITORY_IDS) owner[t] = 1
   owner[from] = attacker
   owner[to] = victim
-  // every card pictures ground neither player holds, so no +2 bonus muddies the payout
+  // every card pictures ground neither player holds, so no +2 bonus changes the payout
   const hand = (ids: number[], suits: Card['suit'][]): Card[] =>
     ids.map((id, i) => ({ id, suit: suits[i], territory: elsewhere }))
   s = { ...s, owner, troops: { ...s.troops, [from]: 40, [to]: 1 }, phase: 'attack', current: attacker, toDeploy: 0 }
@@ -353,14 +323,13 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   try { applyMove(s, { type: 'endAttack' }) } catch { threw = true }
   ok(threw, 'the attack cannot go on with the spoils still in hand')
 
-  // the same rule as the interface sees it: nothing to click, nothing to press
   eq(mustTrade(s), true, 'the bar knows the trade is owed')
   eq(clickableFor(s, new Set()).size, 0, 'no territory is clickable until the set is cashed')
   eq(primaryFor(s, 1, null, null), null, 'and the dark button offers nothing')
 
   s = applyMove(s, legalMoves(s)[0])
   eq(s.players[attacker].cards.length, 5, 'one set off an eight-card hand leaves five')
-  ok(legalMoves(s).every((m) => m.type === 'tradeCards'), 'five is still over the limit — trade again')
+  ok(legalMoves(s).every((m) => m.type === 'tradeCards'), 'five is still over the limit, so trade again')
   s = applyMove(s, legalMoves(s)[0])
   eq(s.players[attacker].cards.length, 2, 'trading stops as soon as the hand is under the limit')
   eq(s.toDeploy, cashValue(0) + cashValue(1), 'both cash-ins pay into one pool')
@@ -371,47 +340,40 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(s.troops[from], garrison + cashValue(0) + cashValue(1), 'the armies land this turn, not next')
 }
 
-// ── combat maths, pinned to the known closed-form values ──────────
 {
   const near = (a: number, b: number, tol: number, what: string) => {
     if (Math.abs(a - b) <= tol) passed++
     else failures.push(`${what}\n    expected ~${b}\n    got      ${a}`)
   }
-  // one exchange, 1 die each: attacker wins 15 of 36
   const e11 = exchangeOdds(1, 1)
   near(e11.find((e) => e.defenderLoss === 1)!.p, 15 / 36, 1e-12, '1v1 exchange: attacker wins 15/36')
-  // 3 dice vs 2: defender loses both 2890 times in 7776
   const e32 = exchangeOdds(3, 2)
   near(e32.find((e) => e.defenderLoss === 2)!.p, 2890 / 7776, 1e-12, '3v2 exchange: defender loses 2, 2890/7776')
   near(e32.find((e) => e.attackerLoss === 2)!.p, 2275 / 7776, 1e-12, '3v2 exchange: attacker loses 2, 2275/7776')
   near(e32.reduce((n, e) => n + e.p, 0), 1, 1e-9, '3v2 exchange probabilities sum to 1')
 
-  // full battles
   near(winProb(2, 1), 15 / 36, 1e-12, 'winProb(2,1) is a single 1v1 roll')
   ok(winProb(1, 1) === 0, 'one army cannot attack')
   ok(winProb(5, 0) === 1, 'an empty territory is already taken')
   ok(winProb(10, 3) > winProb(5, 3), 'more attackers is never worse')
   ok(winProb(5, 3) > winProb(5, 6), 'more defenders is never better')
 
-  // the attacker's edge grows with scale — the fact that makes stacking work
   ok(winProb(3, 1) > 0.7 && winProb(3, 1) < 0.8, `winProb(3,1) ≈ 0.75, got ${winProb(3, 1).toFixed(3)}`)
   ok(winProb(20, 15) > winProb(4, 3), 'a 4:3 fight is safer at scale than in miniature')
 
-  // survivors and losses
   ok(expectedSurvivors(20, 2) > 15, 'a big stack barely notices two defenders')
   ok(expectedSurvivors(3, 5) < expectedSurvivors(3, 1), 'tougher targets leave fewer survivors')
   ok(expectedLoss(10, 5) > expectedLoss(10, 1), 'stronger defence costs more')
   eq(armiesNeededFor(1, 0.5), 3, 'beating one defender at even odds needs 3 armies')
   eq(armiesNeededFor(4, 0.5), 6, 'beating four defenders at even odds needs 6')
 
-  // large stacks must not blow up the memo tables (this crashed the first Colonel)
+  // large stacks must not overflow the memo tables
   const big = winProb(30000, 5000)
   ok(big > 0.99, `huge favourable stacks resolve, got ${big}`)
   ok(Number.isFinite(expectedSurvivors(30000, 5000)), 'survivors stay finite at scale')
   ok(expectedSurvivors(30000, 5000) > 20000, 'survivors scale back up to real army counts')
 }
 
-// ── applyMove is pure: the undo stack depends on this ─────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: 'easy' }], seed: 91 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
@@ -423,12 +385,10 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(next.troops[mine] === s.troops[mine] + 1, 'the new state has the change')
   ok(next.owner !== s.owner && next.troops !== s.troops, 'nested records are cloned, not shared')
 
-  // so restoring the old state really is a complete undo
   eq(next.toDeploy, s.toDeploy - 1, 'deploy consumed an army')
   eq(s.troops[mine], JSON.parse(snapshot).troops[mine], 'original troop count intact')
 }
 
-// ── fortifying leaves the turn open so it can still be undone ─────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 92 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
@@ -448,7 +408,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(s.current !== actor || s.players.length === 1, 'ending the turn passes play on')
 }
 
-// ── fortify only travels through your own territory ───────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 44 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
@@ -458,14 +417,9 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(!reach.has(mine[0]), 'connected set excludes the origin')
 }
 
-// ── the UI's decisions, which the engine tests above can't see ────
-//
-// src/ui/decide.ts holds every "what can the player do right now" answer as a
-// pure function. The engine can be perfectly correct while the UI offers a move
-// it would reject, or draws a preview the move wouldn't produce — so these are
-// checked as properties over real game states rather than as hand-picked cases.
+// The engine can be correct while src/ui/decide.ts offers a move it rejects or a
+// preview the move doesn't produce.
 {
-  // stale selections: the case that motivated deriving `sel` instead of clearing it
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 101 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
   s = { ...s, phase: 'attack', toDeploy: 0 }
@@ -480,11 +434,10 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     null,
     'a territory spent down to one army stops being selectable',
   )
-  // this is the blitz case: nothing about phase or player changed, so no effect would fire
+  // nothing about phase or player changed, so no effect would clear the selection
   const botTurn = { ...s, players: s.players.map((p) => (p.id === s.current ? { ...p, bot: 'easy' } : p)) }
   eq(validSelection(botTurn, from), null, "a bot's turn has no human selection")
 
-  // fortify: spending the one fortify invalidates the selection without a phase change
   let f = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 102 })
   while (f.phase === 'setup') f = applyMove(f, legalMoves(f)[0])
   f = { ...f, phase: 'fortify', toDeploy: 0, canFortify: true }
@@ -493,7 +446,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(validSelection(f, src), src, 'a connected stack is selectable while the fortify is unspent')
   eq(validSelection({ ...f, canFortify: false }, src), null, 'spending the fortify invalidates the selection')
 
-  // a destination only counts while it's still in the target set
   const reach = targetsFor(f, src)
   const reachable = [...reach][0]
   const unreachable = TERRITORY_IDS.find((t) => t !== src && !reach.has(t))!
@@ -503,8 +455,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
 }
 
 {
-  // Property sweep. Play out whole games as two humans, and at every single state
-  // ask the UI what it would offer — then make the engine judge the answer.
+  // Play whole games as two humans and check every UI offer against the engine.
   let primaries = 0
   let previews = 0
   let clicks = 0
@@ -516,9 +467,8 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     let guard = 0
 
     while (s.phase !== 'gameOver' && guard++ < 1200) {
-      const amounts = [0, 1, 3, 999]   // including out-of-range values the clamps must absorb
+      const amounts = [0, 1, 3, 999] // out-of-range values the clamps must absorb
 
-      // 1. whatever the dark button offers, the engine must accept
       for (const amount of amounts) {
         const selected = territoriesOf(s, s.current).find((t) => validSelection(s, t) !== null) ?? null
         const sel = validSelection(s, selected)
@@ -528,8 +478,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
         primaries++
         try {
           const after = applyMove(s, p.move)
-
-          // 2. and if it drew a preview, the move must produce exactly those numbers
           const pv = previewFor(s, amount, sel, dest)
           if (pv) {
             previews++
@@ -538,11 +486,10 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
                 bad.push(`preview promised ${t}=${n}, move produced ${after.troops[t]} (${p.move.type}, amount ${amount})`)
           }
         } catch (e) {
-          bad.push(`primary offered an illegal move: ${JSON.stringify(p.move)} — ${(e as Error).message}`)
+          bad.push(`primary offered an illegal move: ${JSON.stringify(p.move)}: ${(e as Error).message}`)
         }
       }
 
-      // 3. every clickable territory must produce a move the engine accepts
       const sel = validSelection(s, territoriesOf(s, s.current).find((t) => validSelection(s, t) !== null) ?? null)
       for (const t of clickableFor(s, targetsFor(s, sel))) {
         for (const shift of [false, true]) {
@@ -550,7 +497,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
           if (!move) continue
           clicks++
           try { applyMove(s, move) } catch (e) {
-            bad.push(`clickable ${t} produced an illegal move: ${JSON.stringify(move)} — ${(e as Error).message}`)
+            bad.push(`clickable ${t} produced an illegal move: ${JSON.stringify(move)}: ${(e as Error).message}`)
           }
         }
       }
@@ -567,7 +514,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
 }
 
 {
-  // The bot's turn belongs to Skip, and nothing else.
   let s = createGame({ seats: [{ name: 'A', bot: 'easy' }, { name: 'B', bot: null }], seed: 103 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
   eq(isHumanTurn(s), false, "the bot's seat is not a human turn")
@@ -576,22 +522,18 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(clickableFor(s, new Set()).size, 0, "nothing is clickable on a bot's turn")
   eq(previewFor(s, 1, null, null), null, "no preview on a bot's turn")
 
-  // with no humans left there is nobody to skip to
   const allBots = { ...s, players: s.players.map((p) => ({ ...p, bot: 'easy' })) }
   eq(primaryFor(allBots, 1, null, null)?.label, 'Skip to end', 'with no humans, Skip runs to the end')
 
-  // a finished game has no primary action at all
   eq(primaryFor({ ...s, phase: 'gameOver' }, 1, null, null), null, 'game over offers nothing')
 }
 
-// ── the recap: a scoreline, read off two boards ───────────────────
 {
   let s = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: 'easy' }, { name: 'C', bot: 'easy' }], seed: 63 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
 
   eq(recapBetween(s, s), [], 'a board against itself has nothing to report')
 
-  // B takes two of C's territories and reinforces
   const cs = territoriesOf(s, 2)
   const owner = { ...s.owner, [cs[0]]: 1, [cs[1]]: 1 }
   const troops = { ...s.troops, [cs[0]]: 4, [cs[1]]: 2 }
@@ -604,7 +546,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(rows[1].armies, -(s.troops[cs[0]] + s.troops[cs[1]]), 'the defender is down what stood on the ground they lost')
   eq(rows[0].killed, [], 'nobody was eliminated')
 
-  // wipe C out: the kill is reported on the killer's row, not the corpse's
   const wiped = { ...s.owner }
   for (const t of territoriesOf(s, 2)) wiped[t] = 1
   const dead: GameState = {
@@ -624,17 +565,12 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(describeRow({ player: 0, armies: -1, territories: -1, killed: [] }, () => ''), '−1 territory · −1 army', 'losses read as losses, singular')
 }
 
-// ── Replay: a bot stretch is a function of the board and the generator ──
-// The button rewinds to both and lets go. If a bot ever reached for the clock or
-// Math.random, the same two inputs would stop producing the same turns and the
-// replay would quietly be a different game.
+// Replay rewinds to the board and the generator, so a bot must depend on nothing else.
 {
   const seats = [{ name: 'A', bot: 'colonel' }, { name: 'B', bot: 'general' }, { name: 'C', bot: 'marshal' }]
   let s = createGame({ seats, seed: 5150 })
   let warmup = rngFrom(31337)
-  // Stop mid-game on purpose: there has to be a stretch left to replay, and this
-  // seed finishes inside 350 steps. A warmup long enough to end the game turns the
-  // whole check into a tautology about a finished board.
+  // This seed finishes inside 350 steps; stop well before so there is a stretch to replay.
   for (let i = 0; i < 150 && s.phase !== 'gameOver'; i++)
     s = stepBot(s, BOT_BY_KEY[s.players[s.current].bot!], () => warmup.next())
 
@@ -656,18 +592,14 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
 }
 
 {
-  // Undo covers the deterministic moves and nothing else — rewinding past a roll
-  // would be save-scumming, and ending a turn draws a card.
+  // Rewinding past a roll would be save-scumming, and ending a turn draws a card.
   for (const t of ['deploy', 'tradeCards', 'fortify', 'endAttack'] as const)
     ok(UNDOABLE.has(t) && !CLEARS_UNDO.has(t), `${t} is undoable`)
   for (const t of ['attack', 'blitz', 'endTurn'] as const)
     ok(CLEARS_UNDO.has(t) && !UNDOABLE.has(t), `${t} closes the undo window`)
 }
 
-// ── a game is its seed plus its move list ─────────────────────────
-// This is the property the whole review feature rests on: replaying the recorded
-// moves against a fresh game must reproduce the original exactly, dice included.
-// If it ever stops holding, saved games silently render boards that never existed.
+// Review depends on replaying the recorded moves reproducing the game exactly.
 {
   const seats = [
     { name: 'A', bot: 'colonel' },
@@ -676,8 +608,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ]
   const rng = rngFrom(4242)
   let s = createGame({ seats, seed: 777 })
-  // strict: a bot that emits an illegal move fails here, rather than quietly
-  // playing random fallbacks that only the bench would notice
+  // strict: an illegal bot move throws instead of falling back to a random one
   while (s.phase !== 'gameOver' && s.turn < 60) {
     s = stepBot(s, BOT_BY_KEY[s.players[s.current].bot!], () => rng.next(), { strict: true })
   }
@@ -687,7 +618,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   for (const m of s.moves) r = applyMove(r, m)
   eq(r.owner, s.owner, 'replay reproduces every territory owner')
   eq(r.troops, s.troops, 'replay reproduces every troop count')
-  eq(r.rngState, s.rngState, 'replay lands on the same generator state — the dice matched')
+  eq(r.rngState, s.rngState, 'replay lands on the same generator state')
   eq(r.winner, s.winner, 'replay reproduces the result')
   eq(r.turn, s.turn, 'replay reproduces the turn count')
   eq(
@@ -696,7 +627,6 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     'replay reproduces every hand, so the deck was dealt identically',
   )
 
-  // the move list is per-state, not shared — this is what makes undo correct
   const before = s.moves.length
   const mid = createGame({ seats, seed: 777 })
   const after = applyMove(mid, s.moves[0])
@@ -705,26 +635,22 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   eq(s.moves.length, before, 'and the finished game is untouched by any of it')
 }
 
-// ── the reviewer prices moves without rolling them ────────────────
 {
   const seats = [{ name: 'A', bot: null }, { name: 'B', bot: 'general' }]
   let s = createGame({ seats, seed: 51 })
   while (s.phase === 'setup') s = applyMove(s, legalMoves(s)[0])
 
-  // Same position, same price, every time. A reviewer that sampled dice would
-  // grade the same decision differently on each viewing.
+  // A reviewer that sampled dice would grade the same decision differently each time.
   const move = legalMoves(s)[0]
   const a = evalMove(s, move, s.current, rivalCount(s, s.current))
   const b = evalMove(s, move, s.current, rivalCount(s, s.current))
   eq(a, b, 'evaluating a move twice gives the same number')
 
-  // and it must not consume the generator, or "analysing" would change the game
   const rngBefore = s.rngState
   for (const m of legalMoves(s).slice(0, 20)) evalMove(s, m, s.current, 2)
   eq(s.rngState, rngBefore, 'pricing moves never touches the dice')
 }
 
-// ── the reviewer judges the right seats, and only them ────────────
 {
   const seats = [
     { name: 'You', bot: null },
@@ -746,11 +672,10 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(!all.error, `the recorded game replays cleanly: ${all.error}`)
   ok(
     all.judgements.every((j) => j.player === 0),
-    'only the human seat is judged — the bot is not being graded',
+    'only the human seat is judged',
   )
   ok(all.judgements.every((j) => j.loss >= 0), 'no decision scores better than the best available')
 
-  // Moves the app played on your behalf must not be held against you.
   const skipped = all.judgements.map((j) => j.index).slice(0, 3)
   const partial = reviewGame({ ...base, assisted: skipped })
   ok(
@@ -763,13 +688,10 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     'and excluding them removes exactly those decisions',
   )
 
-  // Reviewing is read-only: it must not disturb the record it was handed.
   eq(base.moves.length, s.moves.length, 'reviewing leaves the stored move list alone')
 }
 
-// ── expected defenders left, against the closed form ──────────────
 {
-  // With one attacker army the attack is already spent, so every defender stands.
   eq(expectedDefendersLeft(1, 5), 5, 'a spent attack leaves the defence intact')
   eq(expectedDefendersLeft(5, 0), 0, 'nothing to defend with')
   ok(
@@ -780,16 +702,13 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
     expectedDefendersLeft(2, 8) > expectedDefendersLeft(8, 8),
     'a bigger attacker leaves fewer defenders standing even in defeat',
   )
-  // Both branches have to account for the whole battle: on a win no defenders are
-  // left at all, so the unconditional expectation is just the losing branch's
-  // share — and it has to land strictly between "none" and "all of them".
+  // On a win no defenders are left, so the expectation is the losing branch's share.
   for (const [a, d] of [[5, 3], [8, 5], [4, 4], [12, 8]] as const) {
     const expected = (1 - winProb(a, d)) * expectedDefendersLeft(a, d)
     ok(expected > 0 && expected < d, `defenders left for ${a}v${d} is in range, got ${expected}`)
   }
 }
 
-// ── a record's game tag drives its rules fingerprint ─────────────
 {
   eq(rulesFor(), RULES_VERSION, 'Risk keeps the bare fingerprint, so records that name no game still replay')
   eq(rulesFor('risk'), RULES_VERSION, 'naming Risk explicitly is the same fingerprint')
@@ -807,9 +726,7 @@ eq(findSets([card(1, 'infantry'), card(2, 'cavalry'), card(3, 'artillery'), card
   ok(isReplayable({ ...base, game: 'risk' }), 'and so does one that names risk')
   ok(!isReplayable({ ...base, game: 'chess' }), 'a record of another game does not')
 
-  // Records written under the old optional rule sets carry a fingerprint the
-  // engine no longer produces, so they are quarantined rather than replayed
-  // under rules they were never played under.
+  // The engine never produces a mode-tagged fingerprint, so these records stay quarantined.
   for (const mode of ['capitals', 'supply']) {
     const old = { ...base, mode, rules: `${RULES_VERSION}|mode:${mode}` } as GameRecord
     ok(!isReplayable(old), `a ${mode} record does not replay`)

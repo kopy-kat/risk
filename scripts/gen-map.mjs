@@ -1,6 +1,6 @@
 /**
- * Turns a hand-authored list of province seed points plus a real coastline into
- * a finished province map — geometry, adjacency, border lengths, label anchors.
+ * Builds a province map (geometry, adjacency, border lengths, label anchors) from
+ * hand-placed seed points and the Natural Earth 1:50m coastline.
  *
  *   node scripts/gen-map.mjs --map=sedan                  # data/maps/sedan.json
  *   node scripts/gen-map.mjs --map=sedan --fetch          # re-clip the coastline first
@@ -8,16 +8,8 @@
  *                                                         # ...from a local copy
  *   node scripts/gen-map.mjs --map=sedan --seeds=a.json --out=b.json
  *
- * Provinces grow by a shortest-path search that may only travel over land pixels,
- * so a seed's territory stops dead at the coast. Nearest-seed by straight line
- * would hand Normandy to a British seed across the Channel; a search that walks
- * the land gets coasts, straits and peninsulas right without special cases. The
- * flip side is that water crossings are never implicit — every one comes from the
- * seed file's seaLinks and is flagged in the output so it can cost more.
- *
- * The coastline is Natural Earth 1:50m land, public domain. --fetch clips it to
- * the map bounds and writes data/maps/<id>.coast.json, which is committed so that
- * ordinary runs are offline and byte-for-byte reproducible.
+ * Provinces grow over land pixels only, so no adjacency crosses water unless the
+ * seed file lists it in seaLinks.
  */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'fs'
 import { dirname, join } from 'path'
@@ -30,20 +22,15 @@ const NE_LAND_URL =
 
 const VIEW_W = 1400
 const GRID_W = 1800
-/** Douglas-Peucker tolerance on the traced pixel staircase, in grid pixels. */
 const SIMPLIFY_PX = 1.5
 const CHAIKIN_PASSES = 2
-/** Chaikin quadruples the point count and most of the new points land on straight
- *  runs, so the smoothed ring gets a second, much finer pass. */
+// Second, finer simplify after Chaikin, which adds many points on straight runs.
 const POLISH_PX = 0.35
-/** Two provinces meeting at a corner share a pixel or two of border; a real
- *  frontier shares many. Below this they are neighbours on paper only. */
+// Below this, two provinces only touch at a corner and are not neighbours.
 const MIN_SHARED_PX = 8
-/** Islets under this size leave the raster entirely: no seed can reach them, so
- *  they would otherwise be permanently unassigned land and a mess of stray paths. */
+// Smaller islets are dropped: no seed can reach them, so they would stay unassigned.
 const MIN_ISLAND_PX = 24
-/** How far a seed may be nudged to find land, for points authored on a coast that
- *  the 1:50m outline puts just offshore. */
+// Seeds placed on a coast can fall just offshore at 1:50m.
 const SNAP_RADIUS_PX = 60
 
 const args = process.argv.slice(2)
@@ -66,7 +53,6 @@ const fetchArg = flag('fetch')
 const started = Date.now()
 const round1 = (v) => Math.round(v * 10) / 10
 
-/** Sutherland-Hodgman against one half-plane of the bounds rectangle. */
 function clipHalf(ring, keep, cut) {
   const out = []
   for (let i = 0; i < ring.length; i++) {
@@ -128,8 +114,6 @@ async function writeCoast(bounds, source) {
   const read = source
     ? JSON.parse(readFileSync(source, 'utf8'))
     : await (await fetch(NE_LAND_URL)).json()
-  // Another map's clipped coastline is a source too, so a map inside Europe's box
-  // needs no download.
   const geojson = read.polygons
     ? { features: [{ geometry: { type: 'MultiPolygon', coordinates: read.polygons } }] }
     : read
@@ -161,8 +145,6 @@ function projector(bounds) {
   }
 }
 
-/** Even-odd scanline fill, sampling pixel centres. Holes need no special case:
- *  their edges contribute crossings like any other ring. */
 function rasterize(polygons, proj, s, W, H) {
   const land = new Uint8Array(W * H)
   for (const rings of polygons) {
@@ -213,11 +195,9 @@ function rasterize(polygons, proj, s, W, H) {
 
 const D8X = [1, -1, 0, 0, 1, 1, -1, -1]
 const D8Y = [0, 0, 1, -1, 1, -1, 1, -1]
-/** Chamfer weights: 7/5 is a good cheap stand-in for sqrt 2, and keeps the grown
- *  borders from going visibly diamond-shaped the way unweighted steps do. */
+// 7/5 approximates sqrt 2; unweighted steps grow diamond-shaped borders.
 const D8W = [5, 5, 5, 5, 7, 7, 7, 7]
 
-/** Drops 8-connected land blobs below `minPx`, and returns how many pixels went. */
 function pruneIslets(land, W, H, minPx) {
   const seen = new Uint8Array(land.length)
   const stack = []
@@ -252,8 +232,7 @@ function pruneIslets(land, W, H, minPx) {
   return dropped
 }
 
-/** Multi-source Dijkstra over land pixels, bucketed by distance (weights are 5
- *  and 7, so eight buckets cycle without collisions). */
+// Bucketed Dijkstra: with step weights 5 and 7, eight buckets cycle without collisions.
 function growRegions(land, W, H, seedPx) {
   const dist = new Int32Array(land.length).fill(0x7fffffff)
   const owner = new Int32Array(land.length).fill(-1)
@@ -293,15 +272,8 @@ function growRegions(land, W, H, seedPx) {
   return owner
 }
 
-/**
- * Marching squares over the pixel cracks: each inside pixel contributes the
- * boundary edges it does not share with another inside pixel, wound so the
- * interior sits on the right. Shells come out clockwise and holes anticlockwise,
- * which is what the default non-zero fill rule wants.
- *
- * `mask` must be padded by one empty pixel on every side; `ox`/`oy` shift the
- * result back into whole-grid corner coordinates.
- */
+// Shells come out clockwise and holes anticlockwise, for the non-zero fill rule.
+// `mask` must be padded by one empty pixel on every side.
 function traceMask(mask, w, h, ox, oy) {
   const CW = w + 1
   const a = new Int32Array(CW * (h + 1)).fill(-1)
@@ -321,8 +293,7 @@ function traceMask(mask, w, h, ox, oy) {
     }
   }
 
-  // At a saddle two loops meet in one corner. Turning left — away from the
-  // interior — joins them, matching the 8-connected search that grew the region.
+  // At a saddle, turning left joins the two loops, matching the 8-connected growth.
   const step = (c, dx, dy) => {
     if (a[c] === -1) return -1
     if (b[c] === -1 || (dx === 0 && dy === 0)) {
@@ -415,9 +386,7 @@ function dpSimplify(pts, tol) {
   return pts.filter((_, i) => keep[i])
 }
 
-/** Anchoring the split at the loop's topmost-then-leftmost corner is what lets a
- *  neighbour that walks the same loop from a different start reduce it to the
- *  very same points. */
+// A canonical start corner makes neighbours walking the same loop reduce it identically.
 function simplifyClosed(ring, tol) {
   if (ring.length < 8) return ring
   let a = 0
@@ -462,17 +431,8 @@ function chaikinOpen(pts) {
   return out
 }
 
-/**
- * Simplify and smooth a traced loop.
- *
- * Every province is traced on its own, so the two sides of a border are two
- * separate loops. Left to themselves they each drift up to the tolerance and the
- * map ends up with hairline gaps along every frontier. Splitting the loop at the
- * corners where three regions meet fixes it: the stretch between two such corners
- * is the same run of pixel cracks for both provinces, and Douglas-Peucker and
- * Chaikin both give the same answer on a reversed run, so the two sides come out
- * point-for-point identical and the map tiles.
- */
+// Split at three-way junctions so both sides of a shared border simplify to the
+// same points; simplifying whole loops leaves hairline gaps between provinces.
 function smoothRing(ring, isJunction) {
   const marks = []
   for (let i = 0; i < ring.length; i++) if (isJunction(ring[i][0], ring[i][1])) marks.push(i)
@@ -508,8 +468,7 @@ function ringsToPath(rings, unitsPerPx) {
   return parts.join('')
 }
 
-/** Pole of inaccessibility: chamfer distance transform, then the deepest pixel.
- *  A centroid falls outside anything concave — Norway, Italy, Greece. */
+// Pole of inaccessibility, since a centroid can fall outside a concave province.
 function poleOfInaccessibility(mask, w, h) {
   const dist = new Int32Array(mask.length)
   const INF = 1 << 28
@@ -622,9 +581,6 @@ for (let p = 0; p < owner.length; p++) {
 const empty = seeds.filter((seed, i) => counts[i] === 0).map((seed) => seed.id)
 if (empty.length) throw new Error(`no region grew for: ${empty.join(', ')}`)
 
-// Unassigned land is always an island no seed can walk to. Reporting where the
-// big ones are is the difference between a number and something the author can
-// act on: an island that large usually wants a seed and a sea link.
 const orphanLand = new Uint8Array(land.length)
 for (let p = 0; p < land.length; p++) if (land[p] && owner[p] < 0) orphanLand[p] = 1
 const orphans = []
@@ -661,8 +617,7 @@ const orphans = []
   orphans.sort((a, b) => b.n - a.n)
 }
 
-// A corner where three or more labels meet — water and off-map both count as one
-// label, so a coastal corner between two provinces is a junction too.
+// Water and off-map count as one label, so a coastal corner between two provinces is a junction.
 const labelAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : owner[y * W + x])
 const isJunction = (cx, cy) => {
   const p = labelAt(cx - 1, cy - 1)
@@ -704,8 +659,6 @@ const provinces = seeds.map((seed, i) => {
   }
 })
 
-// Shared border in pixel cracks: four-connected, so provinces that only touch at
-// a corner share nothing at all and never reach the threshold.
 const shared = new Map()
 for (let y = 0; y < H; y++) {
   for (let x = 0; x < W; x++) {
@@ -728,8 +681,7 @@ for (const [key, px] of shared) {
   edges.push({ a: seeds[a].id, b: seeds[b].id, len: round1(px * unitsPerPx), sea: false })
 }
 
-// Sea links have no shared border, so `len` carries the width of the water they
-// cross — the same units, and the number the crossing rules will want.
+// For sea links, `len` is the width of the water crossed, in border units.
 const rim = seeds.map(() => [])
 for (let y = 1; y < H - 1; y++) {
   for (let x = 1; x < W - 1; x++) {
@@ -754,8 +706,6 @@ for (const link of seedFile.seaLinks ?? []) {
   const a = byId.get(link.a)
   const b = byId.get(link.b)
   if (a === undefined || b === undefined) throw new Error(`sea link names an unknown province: ${link.a} <-> ${link.b}`)
-  // The land border already connects them, and two edges for one pair would
-  // double-count in every degree and frontage calculation downstream.
   if (landPairs.has(`${link.a}|${link.b}`)) {
     redundant.push(`${link.a} <-> ${link.b}`)
     continue

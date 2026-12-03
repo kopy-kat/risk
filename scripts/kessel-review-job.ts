@@ -1,12 +1,4 @@
-/**
- * One battle played and judged, and the pool that runs a pile of them.
- *
- * Split out of `review-check-kessel.ts` so that the serial path and the worker
- * threads drive exactly one implementation — a second copy of this loop would be
- * a second set of results. Reviewing a battle is a couple of seconds of arithmetic
- * with nothing shared between games, so it parallelises for free, and without
- * that the check is minutes of a still terminal.
- */
+// Shared by the serial path and the worker threads, so both run one implementation.
 import { cpus } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { rulesFor } from '../src/games'
@@ -19,16 +11,7 @@ import { reviewKesselGame } from '../src/review/kessel/review'
 import type { Grade } from '../src/review/review'
 import type { GameRecord } from '../src/review/store'
 
-/**
- * A commander who fights hard and badly: assaults at odds that cannot pay, never
- * pulls a formation out to refit, sees no reason to cut a line of retreat, and
- * charges the objectives with no regard for where its supply reaches.
- *
- * It exists because the three doctrines are all *competent* — the difference
- * between them is strategic and takes a battle to show — while the thing a reviewer
- * is for is a player making mistakes inside a turn. Seven numbers, so it
- * structured-clones to a worker for free.
- */
+// The shipped doctrines are all competent; the reviewer needs one that makes mistakes inside a turn.
 export const RECKLESS: Doctrine = {
   key: 'reckless',
   name: 'Reckless',
@@ -64,14 +47,12 @@ export interface SeatResult {
 export interface ReviewResult {
   turns: number
   finished: boolean
-  /** which seat won, or null if nobody did */
   winner: number | null
   seats: SeatResult[]
 }
 
 const BOTS = Object.fromEntries(KESSEL_BOTS.map((b) => [b.key, b]))
 
-/** One battle, packaged exactly as the app would store it. */
 function play({ order, seed, turnCap, scenario, doctrines }: ReviewJob): GameRecord {
   const rng = rngFrom((seed ^ 0x9e3779b9) >>> 0)
   const seats = order.map((key) => {
@@ -101,8 +82,7 @@ function play({ order, seed, turnCap, scenario, doctrines }: ReviewJob): GameRec
     botSeed: seed ^ 0x9e3779b9,
     game: 'kessel',
     scenario,
-    // Both seats are recorded as human, which is what makes every turn either
-    // doctrine played a decision the reviewer takes up.
+    // Recorded as human so the reviewer judges every turn of both seats.
     seats: order.map((_, i) => ({ name: `P${i}`, bot: null })),
     moves: s.moves,
     assisted: [],
@@ -150,7 +130,7 @@ export interface Batch {
   jobs: ReviewJob[]
 }
 
-/** Run every job, results reassembled in job order rather than completion order. */
+/** Results come back in job order, not completion order. */
 export async function runAll(
   jobs: ReviewJob[],
   onDone?: (done: number, total: number) => void,
@@ -166,8 +146,7 @@ export async function runAll(
   }
 
   const out: ReviewResult[] = Array.from({ length: jobs.length })
-  // One job per message: games differ in length by a factor of five, so handing
-  // a worker a contiguous block leaves most of the pool idle waiting for one.
+  // One job per message: game lengths vary fivefold, so contiguous blocks leave workers idle.
   let next = 0
   const pool = Array.from(
     { length: Math.min(workers, jobs.length) },
