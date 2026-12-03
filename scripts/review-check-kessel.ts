@@ -1,35 +1,5 @@
-/**
- * Is the Kessel reviewer's judgement worth anything?
- *
- *   npm run review-check:kessel            -- 16 games per pair
- *   npm run review-check:kessel -- 60      -- more of them
- *
- * Same argument as `review-check.ts`, and the same shape. There is no ground
- * truth for "that turn was a mistake", so the reviewer cannot be tested against
- * one — but the doctrines have a ladder (Maneuver beats
- * Attrition, both beat Elastic), and if loss per turn measures skill then pointed
- * at each doctrine's own orders it has to agree: the stronger doctrine in a
- * pairing must give up *less* per turn than the weaker one it is playing.
- *
- * That is a stronger claim than Risk's check makes. A Risk decision is one move
- * out of a hundred and thirty and the tiers differ over whole turns, so there the
- * claim is only that the ordering is not contradicted. A Kessel decision *is* a
- * whole turn — the same grain the doctrines differ at — so here the headline pair
- * has to resolve, and if it does not the evaluation in
- * `src/games/kessel/evaluate.ts` is wrong. The honest response to that is to say
- * so, not to tune until the number comes out right.
- *
- * Compared **paired**: each pair of games is one mission on one seed with the
- * seats swapped, so each doctrine fights both sides of it once. A mission's sides
- * are nothing alike — which side a doctrine plays moves its loss far more than how
- * well it plays — so what gets differenced is each doctrine's mean over the pair,
- * and that cancels the mission and its sides instead of adding them. The unit of
- * independence is the pair, not the turn: a bad position produces a run of bad turns.
- *
- * It also prints the loss distribution, which is where the grade bands in
- * `src/review/kessel/review.ts` come from: percentiles of real play rather than
- * round numbers picked by eye.
- */
+// The stronger doctrine in the headline pair must give up significantly less per turn.
+//   npm run review-check:kessel [games per pair, default 16]
 import { MISSIONS } from '../src/games/kessel/missions'
 import { KESSEL_GRADE_CUTS } from '../src/review/kessel/review'
 import type { Grade } from '../src/review/review'
@@ -39,27 +9,8 @@ import type { ReviewJob, ReviewResult } from './kessel-review-job'
 const GAMES = Number(process.argv[2] ?? 16)
 const TURN_CAP = 100
 
-/**
- * The pairings, headline first.
- *
- * The headline sets the strongest doctrine against a commander who fights hard
- * and badly — assaults at odds that cannot pay, never refits, outruns its own
- * supply. That is the pair the claim is made about, and it is the right one:
- * every doctrine in the ladder is *competent*, and what separates them is
- * strategic and takes a battle to show, while what a reviewer exists to catch is a
- * player making mistakes inside a turn. The win rate is printed beside the loss
- * from the same games, so the ladder the check is measured against is not taken
- * on trust either.
- *
- * The three doctrine pairs follow as diagnostics. They are reported in full and
- * not asserted, for a reason worth stating in advance rather than after the
- * numbers: loss is the gap to the best *available* alternative, so it measures
- * how well a side used the options in front of it. A doctrine that keeps its
- * options closed — Elastic holds and refits and declines to advance — has less to
- * give up per turn than one manoeuvring for a decision, whatever the eventual
- * result. That is a real limit on what a per-turn measure can say, and pretending
- * otherwise by asserting those pairs would only hide it.
- */
+// Only the headline is asserted. Loss measures use of the options available, so a
+// passive doctrine like Elastic gives up little per turn whatever the result.
 const PAIRS: [string, string][] = [
   ['maneuver', 'reckless'],
   ['maneuver', 'elastic'],
@@ -114,10 +65,7 @@ const mean = (xs: number[]) => xs.reduce((n, x) => n + x, 0) / Math.max(1, xs.le
 const quantile = (sorted: number[], q: number) =>
   sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] : 0
 
-/**
- * Paired difference over each swapped pair of games, both sides of one mission for
- * each doctrine. Negative means the *stronger* side lost less.
- */
+/** Over each seat-swapped pair of games. Negative means the stronger side lost less. */
 function pairedDiff(strong: number[], weak: number[]) {
   const diffs: number[] = []
   for (let i = 0; i + 1 < strong.length; i += 2) {
@@ -168,7 +116,7 @@ for (const [pair, [a, b]] of PAIRS.entries()) {
 
   turns.sort((x, y) => x - y)
   console.log(
-    `\n${a} vs ${b} — ${GAMES} games, median ${turns[Math.floor(turns.length / 2)]} turns, ` +
+    `\n${a} vs ${b}: ${GAMES} games, median ${turns[Math.floor(turns.length / 2)]} turns, ` +
       `${a} won ${winsA}/${decided}`,
   )
   for (const side of [A, B]) {
@@ -194,7 +142,7 @@ for (const [pair, [a, b]] of PAIRS.entries()) {
             ? '   ✗ the WEAKER doctrine gives up less'
             : headline
               ? '   ✗ nothing resolved'
-              : '   ~ tied inside the error bar, which is all this pair is asked for'),
+              : '   ~ tied within the error bar (not asserted)'),
     }
   }
 
@@ -220,7 +168,6 @@ for (const [pair, [a, b]] of PAIRS.entries()) {
   }
 }
 
-// ── where the grade bands come from ────────────────────────────────
 const sorted = [...allLosses].sort((x, y) => x - y)
 console.log(
   `\nloss distribution over ${sorted.length} turns (steps):\n  ` +
@@ -230,21 +177,17 @@ console.log(
 )
 console.log(`  bands at ${KESSEL_GRADE_CUTS.map((g) => g.upTo).slice(0, -1).join(' / ')}`)
 
-// ── luck must average to nothing, and loss must not ────────────────
-// Luck is the difference between what five resolutions of a turn said and what
-// the one that happened did, so a persistent bias would mean the expectation and
-// the engine disagree — and would reach the player as "the jitter hates me", in
-// every battle, forever. Loss is a maximum over alternatives, so it is bounded below
-// by zero and has no reason to average to it.
+// Luck is the outcome minus the expectation, so a bias means the two disagree. Loss is a
+// maximum over alternatives, so it has no reason to average to zero.
 const meanLuck = mean(allLucks)
 const varLuck = allLucks.reduce((n, x) => n + (x - meanLuck) ** 2, 0) / Math.max(1, allLucks.length - 1)
 const seLuck = Math.sqrt(varLuck / Math.max(1, allLucks.length))
 console.log(
   `\nmean luck per turn: ${meanLuck.toFixed(3)} ± ${(2 * seLuck).toFixed(3)} steps (want ≈ 0)` +
-    `\nmean loss per turn: ${mean(allLosses).toFixed(3)} steps (want ≫ 0 — loss is not noise)`,
+    `\nmean loss per turn: ${mean(allLosses).toFixed(3)} steps (want ≫ 0)`,
 )
 if (Math.abs(meanLuck) > Math.max(0.25, 2 * seLuck)) {
-  console.log('✗ expectation and outcome disagree — the luck split is biased')
+  console.log('✗ expectation and outcome disagree: the luck split is biased')
   ok = false
 }
 
@@ -252,7 +195,7 @@ console.log(`\n${GAMES} games per pair, ${jobs.length} battles in ${((Date.now()
 console.log(
   ok
     ? `\n✓ ${PAIRS[HEADLINE][0]} gives up significantly less per turn than ${PAIRS[HEADLINE][1]}, ` +
-      'over both sides of every mission — and luck averages to nothing'
-    : '\n✗ see above — the reviewer is not separating the sides it is meant to',
+      'over both sides of every mission, and luck averages to nothing'
+    : '\n✗ see above: the reviewer is not separating the sides',
 )
 if (!ok) process.exitCode = 1

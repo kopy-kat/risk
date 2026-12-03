@@ -1,14 +1,8 @@
 /**
- * Finds an open-ocean anchor for each continent label, on the side of the landmass
- * that reads as belonging to it. Results are pasted into CONTINENT_LABEL_POS in
- * src/engine/board.ts — only needs re-running if the map geometry changes.
+ * Finds an open-ocean anchor for each continent label. Paste the output into
+ * CONTINENT_LABEL_POS in src/engine/board.ts when the map geometry changes.
  *
  *   node scripts/solve-label-anchors.mjs
- *
- * The label is two lines of text, and the long ones ("NORTH AMERICA") are wide, so
- * the search tests the whole box the label will occupy — inflated by MARGIN — for
- * land rather than just the anchor point. Anything less and the wide labels end up
- * printed across Canada.
  */
 import { chromium } from 'playwright'
 import { readFileSync } from 'fs'
@@ -19,7 +13,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const geo = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'))
 const board = JSON.parse(readFileSync(join(root, 'data/board.json'), 'utf8'))
 
-/** preferred bearing (degrees, 0 = east, 90 = south) and how far off it may stray */
+// Preferred bearing from the continent centre (degrees, 0 = east, 90 = south) and allowed deviation.
 const PREF = {
   africa: [180, 55],
   asia: [270, 50],
@@ -29,11 +23,8 @@ const PREF = {
   australia: [200, 80],
 }
 
-/** how much clear water to leave around the label, in map units */
 const MARGIN = 8
 
-// A throwaway page with just the shapes — measuring against the real app or the
-// design mock would couple this pipeline to their markup.
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560">${geo.territories
   .map((t) => `<path class="terr" id="t-${t.id}" d="${t.d}"/>`)
   .join('')}</svg>`
@@ -60,10 +51,9 @@ const result = await page.evaluate(
       return false
     }
 
-    // .cont-label is 8.5px uppercase with .34em tracking; .cont-bonus sits 11 below
+    // Matches .cont-label (8.5px, .34em tracking) with .cont-bonus 11 below; keep in step with the CSS.
     const widthOf = (text) => text.length * 8.5 * (0.62 + 0.34)
 
-    /** is the label's whole box, plus a margin of clear water, free of land? */
     const clear = (x, y, w) => {
       const x0 = x - w / 2 - margin
       const x1 = x + w / 2 + margin
@@ -92,7 +82,7 @@ const result = await page.evaluate(
           }
           const x = cx + r * Math.cos((a * Math.PI) / 180)
           const y = cy + r * Math.sin((a * Math.PI) / 180)
-          // stay inside the viewBox, and off the strip the floating dock covers
+          // Second check keeps clear of the strip the floating dock covers.
           if (x - w / 2 < 16 || x + w / 2 > 740 || y < 18 || y > 500) continue
           if (y > 452 && x > 190 && x < 570) continue
           if (clear(x, y, w)) {

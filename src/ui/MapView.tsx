@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   CONTINENTS,
   CONTINENT_LABEL_POS,
@@ -10,7 +10,7 @@ import {
   VIEW_BOX,
   WRAP_STUBS,
 } from '../engine/board'
-import type { TerritoryId } from '../engine/board'
+import type { ContinentId, TerritoryId } from '../engine/board'
 import type { GameState, PlayerId } from '../engine/types'
 import { playerColor } from './colors'
 
@@ -19,10 +19,9 @@ interface Props {
   selected: TerritoryId | null
   targets: Set<TerritoryId>
   clickable: Set<TerritoryId>
-  /** dim every territory not owned by this player */
+  /** dims every territory this player doesn't own */
   focus: PlayerId | null
   flash: TerritoryId | null
-  /** troop counts the pending move would produce, keyed by territory */
   preview: Record<TerritoryId, number> | null
   hover: TerritoryId | null
   onPick(t: TerritoryId, shift: boolean): void
@@ -31,7 +30,6 @@ interface Props {
 
 const BY_ID = Object.fromEntries(GEOMETRY.map((g) => [g.id, g]))
 
-/** Gentle arc across the water between two coastlines. */
 function seaPath(pa: [number, number], pb: [number, number]) {
   const [x1, y1] = pa
   const [x2, y2] = pb
@@ -39,7 +37,6 @@ function seaPath(pa: [number, number], pb: [number, number]) {
   const dy = y2 - y1
   const len = Math.hypot(dx, dy) || 1
   const bow = Math.min(len * 0.16, 20)
-  // perpendicular offset, so the route bows out instead of cutting straight through
   const mx = (x1 + x2) / 2 - (dy / len) * bow
   const my = (y1 + y2) / 2 + (dx / len) * bow
   return `M ${x1},${y1} Q ${mx},${my} ${x2},${y2}`
@@ -53,11 +50,6 @@ export function MapView({
     [],
   )
 
-  /**
-   * Who leads each continent and by how much. "One territory off Australia" is the
-   * most decision-relevant fact on the board, so it belongs on the map itself
-   * rather than in a panel.
-   */
   const continents = useMemo(
     () =>
       CONTINENT_IDS.map((id) => {
@@ -82,9 +74,13 @@ export function MapView({
     [state.owner],
   )
 
-  const dimmed = (t: TerritoryId) => focus !== null && state.owner[t] !== focus
+  const [continent, setContinent] = useState<ContinentId | null>(null)
+  const dimmed = (t: TerritoryId) =>
+    (focus !== null && state.owner[t] !== focus) || (continent !== null && BY_ID[t].continent !== continent)
 
-  const arcs = selected && targets.size ? [...targets].map((t) => arcPath(selected, t)) : []
+  // The wrap pair is joined by its stubs off the board edges; an arc would cross the whole map.
+  const wraps = (t: string) => selected !== t && WRAP_STUBS.some((w) => w.territory === selected) && WRAP_STUBS.some((w) => w.territory === t)
+  const arcs = selected && targets.size ? [...targets].filter((t) => !wraps(t)).map((t) => arcPath(selected, t)) : []
 
   const readout = hover ?? selected
   const readoutOwner = readout !== null ? state.players[state.owner[readout]] : null
@@ -92,17 +88,6 @@ export function MapView({
   return (
     <>
       <svg className="map" viewBox={VIEW_BOX} preserveAspectRatio="xMidYMid meet">
-        {/* The graticule runs past the viewBox on purpose. `meet` letterboxes the
-            map inside the stage, and a grid that stopped at the box would draw its
-            own edge across the screen — the paper has to reach the window. */}
-        <defs>
-          <pattern id="grat" x={10} y={0} width={60} height={60} patternUnits="userSpaceOnUse">
-            <path className="grat" d="M 30 0 V 60 M 0 30 H 60" />
-          </pattern>
-        </defs>
-        <rect x={-3000} y={-3000} width={6500} height={6500} fill="url(#grat)" pointerEvents="none" />
-
-        {/* sea routes sit under the land so they tuck neatly beneath the coastlines */}
         <g className="sea-layer">
           {seaRoutes.map((r) => (
             <g key={r.key}>
@@ -119,7 +104,6 @@ export function MapView({
           ))}
         </g>
 
-        {/* fills + hit targets */}
         <g>
           {GEOMETRY.map((t) => (
             <path
@@ -134,8 +118,7 @@ export function MapView({
           ))}
         </g>
 
-        {/* Outlines are their own layer, above every fill. Drawn per-territory they
-            would be half-covered by whichever neighbour paints next. */}
+        {/* A separate layer, or each outline is half-covered by the neighbour painted after it. */}
         <g>
           {GEOMETRY.map((t) => (
             <path
@@ -157,7 +140,12 @@ export function MapView({
             const [x, y] = CONTINENT_LABEL_POS[c.id]
             const tint = c.leader === null ? undefined : playerColor(state.players[c.leader].color)
             return (
-              <g key={c.id} className={c.complete ? 'cont held' : 'cont'}>
+              <g
+                key={c.id}
+                className={c.complete ? 'cont held' : 'cont'}
+                onMouseEnter={() => setContinent(c.id)}
+                onMouseLeave={() => setContinent(null)}
+              >
                 <text className="cont-label" x={x} y={y} style={tint ? { fill: tint } : undefined}>
                   {CONTINENTS[c.id].name}
                 </text>
@@ -171,9 +159,6 @@ export function MapView({
 
         <g>{arcs.map((d, i) => <path key={i} className="arc" d={d} />)}</g>
 
-        {/* Troop badges. Under a pending move these read as the count you'd end up
-            with, plus the swing that gets you there — the number you're deciding
-            about is the number on the map, not one you have to do sums for. */}
         <g>
           {GEOMETRY.map((t) => {
             const now = state.troops[t.id]
@@ -185,10 +170,9 @@ export function MapView({
                 className={`badge ${dimmed(t.id) ? 'dim' : ''} ${delta ? 'preview' : ''}`}
                 style={{ ['--c' as string]: playerColor(state.players[state.owner[t.id]].color) }}
               >
-                <circle cx={t.cx} cy={t.cy} r={10.5} />
-                <text x={t.cx} y={t.cy + 4}>{after ?? now}</text>
+                <text x={t.cx} y={t.cy}>{after ?? now}</text>
                 {!!delta && (
-                  <text className="delta" x={t.cx} y={t.cy + 20}>{delta > 0 ? `+${delta}` : delta}</text>
+                  <text className="delta" x={t.cx} y={t.cy + 15}>{delta > 0 ? `+${delta}` : delta}</text>
                 )}
               </g>
             )

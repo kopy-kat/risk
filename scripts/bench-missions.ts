@@ -1,16 +1,10 @@
 /**
- * Every Kessel mission, played from the player's side by each doctrine.
+ * Plays each Kessel mission from the player's side with every doctrine, then again on
+ * the same seeds against the enemy adapted to that doctrine's tells.
  *
  *   npm run bench:missions            every mission, 100 games per doctrine
  *   npm run bench:missions -- sedan 300
- *   npm run bench:missions -- sedan --level 2   as it plays once mastered twice
- *
- * Two questions. Is the mission a contest — does some doctrine win it and some
- * lose it, and do the stars spread? And does the enemy learn — once it has adapted
- * to how a doctrine plays, does that doctrine win less? Each doctrine is played
- * first against the mission's own enemy, then against that enemy adapted to the
- * tells the first run recorded, on the same seeds, so the difference is the
- * adaptation and nothing else.
+ *   npm run bench:missions -- sedan --level 2   after the mission is mastered twice
  */
 import { adapt, meanTells } from '../src/games/kessel/adapt'
 import type { Tells } from '../src/games/kessel/adapt'

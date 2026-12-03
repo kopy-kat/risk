@@ -1,17 +1,3 @@
-/**
- * The plan layer.
- *
- * Everything up to here scored targets one at a time, which means the bot can
- * drift: take a territory in Africa, then one in Asia, then reinforce Europe, and
- * finish the turn having advanced nothing. People don't play that way. They decide
- * *"I'm taking Australia this turn"* and then spend the turn doing it.
- *
- * So each turn one intent is chosen and everything — where armies land, what gets
- * attacked, where the fortify goes — serves it. The intent is recomputed from the
- * position every call rather than stored, which keeps agents pure functions of the
- * state; it is stable within a turn because it derives from continent standings,
- * which move slowly.
- */
 import { ADJACENCY, CONTINENTS, TERRITORIES_IN } from '../../engine/board'
 import type { ContinentId, TerritoryId } from '../../engine/board'
 import { cashValue } from '../../engine/cards'
@@ -24,11 +10,8 @@ export type IntentKind = 'expand' | 'deny' | 'decapitate' | 'consolidate' | 'cyc
 
 export interface Intent {
   kind: IntentKind
-  /** what this intent wants to take */
   targets: Set<TerritoryId>
-  /** our territories bordering those, where armies should mass */
   staging: TerritoryId[]
-  /** for the log and for debugging why a bot did something */
   label: string
   score: number
 }
@@ -41,14 +24,12 @@ const EMPTY: Intent = {
   score: 0,
 }
 
-/**
- * Value in armies, divided by what it costs to get. Everything is denominated the
- * same way so intents of different kinds can be compared at all.
- */
+// Value and cost are both in armies so intents of different kinds compare.
 function rate(value: number, cost: number): number {
   return value / Math.max(2, cost)
 }
 
+// Recomputed from the position on every call, never stored, so agents stay pure.
 export function selectIntent(s: GameState, me: PlayerId, allowed: ReadonlySet<string>): Intent {
   const mine = territoriesOf(s, me)
   if (!mine.length) return EMPTY
@@ -73,7 +54,6 @@ export function selectIntent(s: GameState, me: PlayerId, allowed: ReadonlySet<st
     }
   }
 
-  // ── take a continent ────────────────────────────────────────
   if (allowed.has('expand')) {
     for (const st of allStandings(s, me)) {
       if (st.held || st.mine === 0) continue
@@ -84,18 +64,17 @@ export function selectIntent(s: GameState, me: PlayerId, allowed: ReadonlySet<st
     }
   }
 
-  // ── break someone else's ────────────────────────────────────
   if (allowed.has('deny')) {
     for (const r of rivals(s, me)) {
       for (const c of Object.keys(CONTINENTS) as ContinentId[]) {
         const members = TERRITORIES_IN[c]
         if (!members.every((t) => s.owner[t] === r.id)) continue
-        // one territory is enough to kill the bonus, so cost is the cheapest door
+        // one territory kills the bonus, so cost is the cheapest door
         const cheapest = members
           .filter((t) => ADJACENCY[t].some((n) => s.owner[n] === me))
           .sort((a, b) => s.troops[a] - s.troops[b])[0]
         if (!cheapest) continue
-        // the relief is shared with every other survivor
+        // every other survivor shares the relief
         const value = (CONTINENTS[c].bonus * INCOME_HORIZON) / opponents
         const i = make('deny', [cheapest], `break ${CONTINENTS[c].name}`, value, s.troops[cheapest] * 1.5)
         if (i) candidates.push(i)
@@ -103,7 +82,6 @@ export function selectIntent(s: GameState, me: PlayerId, allowed: ReadonlySet<st
     }
   }
 
-  // ── knock someone out for their hand ────────────────────────
   if (allowed.has('decapitate')) {
     const prey = killableRival(s, me)
     if (prey) {
@@ -115,7 +93,6 @@ export function selectIntent(s: GameState, me: PlayerId, allowed: ReadonlySet<st
     }
   }
 
-  // ── guarantee a card ────────────────────────────────────────
   if (allowed.has('cycle') && !s.conqueredThisTurn) {
     const doors = mine
       .filter((t) => s.troops[t] >= 2)
@@ -128,7 +105,6 @@ export function selectIntent(s: GameState, me: PlayerId, allowed: ReadonlySet<st
     }
   }
 
-  // ── or just hold the line ───────────────────────────────────
   const threatened = mine
     .filter((t) => isBorder(s, me, t) && pressure(s, me, t) > s.troops[t] * 1.2)
     .sort((a, b) => pressure(s, me, b) - pressure(s, me, a))

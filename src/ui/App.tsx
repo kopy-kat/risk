@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { TERRITORY_IDS } from '../engine/board'
 import type { TerritoryId } from '../engine/board'
 import { bestTradeIn, createGame, applyMove, territoriesOf } from '../engine/game'
 import type { SeatConfig } from '../engine/game'
@@ -11,9 +10,9 @@ import { stepBot } from '../bots/play'
 import { MapView } from './MapView'
 import { Dock } from './Dock'
 import type { PrimaryAction } from './Dock'
-import { KesselGame } from './KesselGame'
 import { Setup } from './Setup'
 import { Review } from './Review'
+import { GameOver } from './GameOver'
 import { playerColor } from './colors'
 import {
   CLEARS_UNDO, UNDOABLE, amountRange, clickableFor, isHumanTurn, moveForClick, previewFor,
@@ -24,20 +23,11 @@ import type { RecapRow } from './recap'
 import { newGameId, saveGame } from '../review/store'
 
 const BOT_DELAY = { setup: 60, move: 260 }
-/** backstop so a misbehaving bot can't spin the skip button forever */
 const SKIP_MOVE_CAP = 100_000
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(Math.max(n, lo), hi)
 
-/**
- * Deal out turn order.
- *
- * Moving first is the largest single edge in Risk — `npm run bench` puts it at
- * ~50 points heads-up and ~10 at four seats — so a fixed seat order handed the
- * human that edge in every game, which is worth more than any bot tier. Order is
- * drawn from the game seed, and each seat carries its palette slot along so the
- * colour you picked in setup is still the colour you play.
- */
+// Moving first is the biggest edge in Risk, so order is drawn rather than fixed. Colour travels with the seat.
 function drawForTurnOrder(seats: SeatConfig[], seed: number): SeatConfig[] {
   const tagged = seats.map((s, i) => ({ ...s, color: s.color ?? i }))
   return shuffle(tagged, rngFrom(seed ^ 0x517cc1b7))
@@ -52,51 +42,25 @@ export function App() {
   const [autoSetup, setAutoSetup] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  /**
-   * Undo stack. Because applyMove never mutates, "undo" is just an earlier state —
-   * no inverse operations needed. Only deterministic moves go on here: once dice
-   * have been rolled, rewinding and re-rolling would be save-scumming.
-   */
+  // Only moves without dice are undoable; anything else would allow re-rolling.
   const [history, setHistory] = useState<GameState[]>([])
-  /** the seed this game was created from, so a bad game can be replayed exactly */
   const [seed, setSeed] = useState(0)
-  /** what the bots did while you weren't looking */
   const [recap, setRecap] = useState<RecapRow[] | null>(null)
-  /** whether the last state we saw was bot-controlled, so we know when control returns */
   const wasBot = useRef(false)
   const rng = useRef(rngFrom(12345))
-  /**
-   * The board as the last human left it, with the generator the bots are about to
-   * draw from. Those two are the whole of a bot stretch: `applyMove` takes its
-   * dice from the state and every bot decides from `(state, rand)`, so restoring
-   * the pair and letting go replays the same turns move for move. That's what
-   * Replay is, and it's also the window the recap measures.
-   */
+  // The board and bot generator when the last human handed over. Restoring both replays the bots' turns exactly.
   const checkpoint = useRef<GameState | null>(null)
   const checkpointRng = useRef(0)
-  /** which stored game this is, so repeated saves overwrite one entry */
   const recordId = useRef('')
   const botSeed = useRef(0)
-  /**
-   * Moves the app played on a human's behalf — "auto-place rest". Reviewing
-   * someone for a placement they didn't choose would be worse than not reviewing
-   * it at all. Setup has no undo, so a plain ref stays in step with the move list.
-   */
+  // Moves played for a human by "Auto-place rest", which the review skips.
   const assisted = useRef<number[]>([])
-  /** last turn written to storage, so the save runs once a turn rather than once a move */
   const savedTurn = useRef(-1)
-  /** the game being reviewed, or null while playing */
   const [reviewing, setReviewing] = useState<string | null>(null)
-  /**
-   * A Kessel game, which shares nothing with Risk but the shell — different
-   * rules, different map, different bar. Only the seats cross over, so it owns
-   * its own state rather than trying to be a phase of this one.
-   */
-  const [kesselGame, setKesselGame] = useState<{ scenario: string; practice: boolean; n: number } | null>(null)
+  const [seatHover, setSeatHover] = useState<number | null>(null)
 
   const start = useCallback((seats: SeatConfig[]) => {
     const s = Math.floor(Math.random() * 1e9)
-    // one number reproduces the whole game: the deal, the dice, and the bots
     botSeed.current = s ^ 0x9e3779b9
     rng.current = rngFrom(botSeed.current)
     recordId.current = newGameId(s)
@@ -113,9 +77,7 @@ export function App() {
     checkpoint.current = null
   }, [])
 
-  // State updaters must stay side-effect free: React double-invokes them in dev to
-  // catch impurity, which would double-push history and burn RNG draws. So every
-  // one of these computes the next state up front and then assigns.
+  // Updaters stay pure: React runs them twice in dev, which would burn RNG draws.
   const play = useCallback(
     (move: Move) => {
       if (!game) return
@@ -142,7 +104,6 @@ export function App() {
     setError(null)
   }, [history])
 
-  /** Run every bot move at once, up to the next human seat (or the end of the game). */
   const skipBots = useCallback(() => {
     if (!game || game.phase === 'gameOver') return
     let s = game
@@ -159,42 +120,31 @@ export function App() {
     setGame(s)
   }, [game])
 
-  // bots (and opt-in auto-placement) advance themselves on a timer
   useEffect(() => {
     if (!game || game.phase === 'gameOver') return
     const me = game.players[game.current]
     const driving = me.bot ? BOT_BY_KEY[me.bot] : autoSetup && game.phase === 'setup' ? easyBot : null
     if (!driving) return
     const delay = game.phase === 'setup' ? BOT_DELAY.setup : BOT_DELAY.move
-    // the effect re-runs on every game change, so reading it from the closure is
-    // correct — and keeps the RNG out of a state updater
     const id = setTimeout(() => {
-      // a bot filling in for a human seat: note the index so the review skips it
       if (!me.bot) assisted.current.push(game.moves.length)
       setGame(stepBot(game, driving, () => rng.current.next()))
     }, delay)
     return () => clearTimeout(id)
   }, [game, autoSetup])
 
-  /**
-   * Persist the game as seed + move list.
-   *
-   * Once per turn rather than once per move: the record is rewritten whole, and
-   * doing that four hundred times a game is real work for the sake of the handful
-   * of moves you'd lose by walking away mid-turn.
-   */
+  // Saved once a turn: the record is rewritten whole each time.
   useEffect(() => {
     if (!game || !recordId.current || !game.moves.length) return
-    // an all-bot game has nobody to review
-    if (!game.players.some((p) => !p.bot)) return
     const over = game.phase === 'gameOver'
+    // A bots-only game is saved once, at the end, so it can be replayed.
+    if (!over && !game.players.some((p) => !p.bot)) return
     if (!over && game.turn === savedTurn.current) return
     savedTurn.current = game.turn
     saveGame({
       id: recordId.current,
       seed,
       botSeed: botSeed.current,
-      // colour travels with the seat, since turn order is drawn rather than fixed
       seats: game.players.map((p) => ({ name: p.name, bot: p.bot, color: p.color })),
       moves: game.moves,
       assisted: assisted.current,
@@ -204,10 +154,7 @@ export function App() {
     })
   }, [game, seed])
 
-  // Selection and amounts are per-phase, so wipe them whenever the phase turns over.
-  // canFortify is in here too: spending the one fortify doesn't change phase or
-  // player, so without it the old selection would survive and the primary button
-  // would keep offering a fortify the engine has already used up.
+  // canFortify is a dependency because spending the fortify changes neither phase nor player.
   const phase = game?.phase
   const current = game?.current
   const canFortify = game?.canFortify
@@ -220,18 +167,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, current, canFortify])
 
-  // The undo window never spans a change of player — but it *does* survive a phase
-  // change, so deploys stay undoable right up until your first roll.
+  // Undo survives phase changes, so deploys stay undoable until the first roll.
   useEffect(() => { setHistory([]) }, [current])
 
-  /**
-   * Mark the start of a bot stretch, and score it when control comes back.
-   *
-   * Both hang off the same transition, because they're the same window: the board
-   * is stashed the moment the last human hands over, and the recap is that board
-   * against this one. Watching for a change of *player* instead would restart the
-   * window at every bot handover, and you'd only ever see the last bot's turn.
-   */
+  // Watches human-to-bot handovers, not player changes, so the recap covers every bot's turn.
   useEffect(() => {
     if (!game) return
     const botNow = !!game.players[game.current].bot
@@ -241,23 +180,13 @@ export function App() {
     }
     if (!botNow && wasBot.current) {
       const from = checkpoint.current
-      // initial placement runs through the same handovers and has nothing to
-      // report — armies land one at a time and no ground changes hands
       const rows = from && from.phase !== 'setup' ? recapBetween(from, game) : []
       setRecap(rows.length ? rows : null)
     }
     wasBot.current = botNow
   }, [game])
 
-  /**
-   * Rewind to the checkpoint and let the bots have their turns again. Identical
-   * turns, not similar ones — see the checkpoint's note — so this is a rewatch,
-   * not a reroll, and Skip still lands on exactly the board you already saw.
-   *
-   * It lives on the recap panel and nowhere else, which is also what keeps it
-   * safe: the recap clears on your first move of the turn, so the button is gone
-   * before you have a decision it could throw away.
-   */
+  // Only offered on the recap, which clears on your first move, so it never throws away a decision.
   const replayBots = useCallback(() => {
     const from = checkpoint.current
     if (!from) return
@@ -302,23 +231,17 @@ export function App() {
   const pick = useCallback(
     (t: TerritoryId, shift: boolean) => {
       if (!game || !me) return
-      // Clicks that play a move are decided in `decide`; the ones left here are
-      // the two that only move UI state around.
       const move = moveForClick(game, t, shift, amount, sel)
       if (move) {
-        // one click, one battle: a blitz rolls until the territory falls or the
-        // attack runs dry. Rolling a single round at a time was only ceremony.
         play(move)
         return
       }
-      // clicking what's already selected drops it — the mouse's own way out,
-      // matching Esc, so a selection is never a state you can only leave by key
       if (t === sel) { cancel(); return }
       if (game.phase === 'attack' && game.owner[t] === me.id) setSelected(t)
       else if (game.phase === 'fortify') {
         if (sel && targets.has(t)) {
           setFortifyTo(t)
-          setAmount(game.troops[sel] - 1)   // default to sending the stack; Min is one click away
+          setAmount(game.troops[sel] - 1)
         } else if (game.owner[t] === me.id && game.troops[t] > 1) {
           setSelected(t)
           setFortifyTo(null)
@@ -328,14 +251,7 @@ export function App() {
     [game, me, amount, sel, targets, play, cancel],
   )
 
-  /**
-   * After a capture resolves, keep the spearhead selected so you can push on.
-   *
-   * Once per move, keyed on the move count — `applyMove` clones `lastBattle`
-   * forward, so there's no object identity to watch, and firing whenever
-   * `selected` is empty would undo a deselect the instant you asked for it.
-   * Dropping a *stale* selection is handled by deriving `sel`, not here.
-   */
+  // Keeps the captured territory selected after a capture. Keyed on move count: `lastBattle` is cloned forward each move.
   const spearheadAt = useRef(-1)
   useEffect(() => {
     if (!game || game.phase !== 'attack') return
@@ -345,10 +261,6 @@ export function App() {
     if (b?.captured && game.owner[b.to] === game.current && game.troops[b.to] > 1) setSelected(b.to)
   }, [game])
 
-  /**
-   * The single dark button in the bar, and what Space does. Keeping them the same
-   * value means the label always tells the truth about the key.
-   */
   const primary = useMemo<PrimaryAction | null>(() => {
     if (!game) return null
     const p = primaryFor(game, amount, sel, dest)
@@ -360,12 +272,8 @@ export function App() {
     return { label: p.label, run }
   }, [game, amount, sel, dest, play, skipBots])
 
-  // ── keyboard ──────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Never steal keys from text entry (the seat-name inputs). Sliders and
-      // buttons keep focus after you use them, so bailing out on every INPUT
-      // meant Space hit the focused slider instead of the primary action.
       const el = e.target as HTMLElement | null
       const isTextEntry =
         !!el &&
@@ -384,9 +292,6 @@ export function App() {
       }
       if (showSettings || !game || game.phase === 'gameOver') return
 
-      // Space is the whole keyboard surface for acting: it presses whatever the
-      // bar's dark button says. Enter used to do the same thing, which only made
-      // the label's ␣ hint a half-truth.
       if (e.key === ' ') {
         e.preventDefault()
         primary?.run()
@@ -399,8 +304,6 @@ export function App() {
       }
       if (!range) return
 
-      // The amount, without touching the mouse. It can't be a text field — that
-      // would own Space, which belongs to the primary button.
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         const up = e.key === 'ArrowRight'
@@ -416,62 +319,45 @@ export function App() {
   }, [game, primary, cancel, showSettings, undo, isHuman, range])
 
   if (reviewing) return <Review id={reviewing} onExit={() => setReviewing(null)} />
-  if (kesselGame)
-    return (
-      <KesselGame
-        // counted, so Retry and Next mission remount rather than carry the last battle over
-        key={kesselGame.n}
-        scenario={kesselGame.scenario}
-        practice={kesselGame.practice}
-        onPlay={(scenario) => setKesselGame({ ...kesselGame, scenario, n: kesselGame.n + 1 })}
-        onExit={() => setKesselGame(null)}
-        onReview={(id) => { setKesselGame(null); setReviewing(id) }}
-      />
-    )
   if (!game)
     return (
-      <Setup
-        onStart={start}
-        onCampaign={(scenario, practice) => setKesselGame({ scenario, practice, n: 0 })}
-        onReview={setReviewing}
-      />
+      <Setup onStart={start} onReview={setReviewing} />
     )
 
   const phaseIndex = { deploy: 0, attack: 1, occupy: 1, fortify: 2, setup: 0, gameOver: 2 }[game.phase]
-  // Only dim during initial placement. Once the game is running you need to read
-  // enemy strength to decide where to reinforce, so dimming would work against you.
-  const focus = game.phase === 'setup' ? game.current : null
+  const focus = seatHover ?? (game.phase === 'setup' ? game.current : null)
 
   return (
     <div className="app">
       <div className="topbar">
-        <div className="wordmark">RISK<span>.</span></div>
+        <div className="wordmark">Risk</div>
         <div className="mono-label">
-          {game.phase === 'setup' ? 'Initial deployment' : `Turn ${String(game.turn).padStart(2, '0')}`}
+          {game.phase === 'setup' ? 'Initial deployment' : `Turn ${game.turn}`}
         </div>
         <div className="spacer" />
         {error && <div className="mono-label err">{error}</div>}
 
-        {/* hand sizes are public information in Risk, so showing them is rules-correct */}
         <div className="scoreboard">
           {game.players.map((p) => (
             <div
               key={p.id}
               className={`seatline ${p.id === game.current ? 'on' : ''} ${p.alive ? '' : 'out'}`}
               style={{ ['--c' as string]: playerColor(p.color) }}
-              title={`${p.name}${p.bot ? ` · bot (${p.bot})` : ' · you'}`}
+              title={p.bot ? `${p.name}, ${p.bot}` : `${p.name}, you`}
+              onMouseEnter={() => setSeatHover(p.id)}
+              onMouseLeave={() => setSeatHover(null)}
             >
               <span className="dot" />
               <span className="nm">{p.name}</span>
               <span className="n">{territoriesOf(game, p.id).length}</span>
-              <span className="cards" title={`${p.cards.length} cards`}>{p.cards.length}<i>♦</i></span>
+              <span className="cards" title={`${p.cards.length} cards`}>{p.cards.length} {p.cards.length === 1 ? 'card' : 'cards'}</span>
             </div>
           ))}
         </div>
 
         <div className="phases">
           {['Deploy', 'Attack', 'Fortify'].map((p, i) => (
-            <span key={p} className={`phase-pill ${i === phaseIndex ? 'active' : i < phaseIndex ? 'done' : ''}`}>{p}</span>
+            <span key={p} className={`phase ${i === phaseIndex ? 'active' : i < phaseIndex ? 'done' : ''}`}>{p}</span>
           ))}
         </div>
       </div>
@@ -493,8 +379,6 @@ export function App() {
           <div className="recap" onClick={() => setRecap(null)}>
             <span className="mono-label">While you were away</span>
             <div className="lines">
-              {/* one line per player: what they gained, what they lost, and who
-                  they took off the board. The blow-by-blow is in the review */}
               {recap.map((r) => (
                 <div
                   className="line"
@@ -507,11 +391,10 @@ export function App() {
               ))}
             </div>
             <button
-              className="btn ghost wide"
+              className="btn ghost"
               onClick={(e) => { e.stopPropagation(); replayBots() }}
-              title="Rewind to the end of your last turn and watch those turns again"
             >
-              Replay their turns
+              Watch again
             </button>
           </div>
         )}
@@ -535,25 +418,13 @@ export function App() {
       </main>
 
       {game.phase === 'gameOver' && game.winner !== null && (
-        <div className="overlay">
-          <div className="panel">
-            <div className="winner" style={{ ['--c' as string]: playerColor(game.players[game.winner].color) }}>
-              <span className="dot" />
-              <h1 style={{ margin: 0 }}>{game.players[game.winner].name}</h1>
-            </div>
-            <div className="sub">
-              {`takes the world in ${game.turn} turns · ${territoriesOf(game, game.winner).length}/${TERRITORY_IDS.length} territories`}
-            </div>
-            <div className="endgame-actions">
-              {game.players.some((p) => !p.bot) && (
-                <button className="btn ghost" onClick={() => setReviewing(recordId.current)}>
-                  Review this game
-                </button>
-              )}
-              <button className="go" onClick={() => setGame(null)}>New game</button>
-            </div>
-          </div>
-        </div>
+        <GameOver
+          game={game}
+          seed={seed}
+          onReview={() => setReviewing(recordId.current)}
+          reviewLabel={game.players.some((p) => !p.bot) ? 'Review' : 'Replay'}
+          onNew={() => setGame(null)}
+        />
       )}
     </div>
   )

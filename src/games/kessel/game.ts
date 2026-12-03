@@ -13,57 +13,34 @@ import type { Carried, Formation, FormationId, KesselState, Move, Order, Side, U
 
 export const RULES_VERSION = ['kessel3', 'rear', 'rail6', 'exploit', 'mud10', 'hq2r3', 'battles'].join('|')
 
-/**
- * Provinces you can set in motion in one turn.
- *
- * A commander who can order every formation every turn is not choosing anything.
- * The cost is per *province*, not per formation, so concentrating a push is
- * cheaper than spreading it — which is the operational lesson, and the reason a
- * solid manned line is not free.
- */
+/** Provinces, not formations, set in motion per turn, so concentrating a push is cheaper than spreading it. */
 export const ACTIVATIONS = 7
 
-/**
- * Headquarters per side, and how far each one's command reaches: provinces of the
- * side's own ground, counted from where it stands. A formation beyond every one of
- * them is out of command, and an order to move or attack reaches it a turn late.
- *
- * Two, because a main front and a sideshow is the choice this exists to force: the
- * line can be commanded, and a flank then waits a turn for its orders unless a
- * headquarters goes there and the line goes without.
- */
+/** Out of command, a move or attack order is carried out a turn late. Radius counts own ground only. */
 export const HQS_PER_SIDE = 2
 export const COMMAND_RADIUS = 3
-/** How far a headquarters relocates in a turn, through its own side's ground. */
 export const HQ_MOVE = 4
 
 const REFIT_GAIN = 30
 const RECOVER_GAIN = 12
-/** Cohesion and damage a cut-off formation takes each turn. */
 const STARVE_COHESION = 15
 const STARVE_WEAR = 25
 
-/** Establishment: the steps a corps of each type is raised with, and rebuilt back up to. */
 export const STRENGTH: Record<UnitType, number> = { infantry: 3, armour: 3, recon: 1 }
 
-/** Consecutive turns refitting on a live railhead, under strength, to regain a step. */
+/** Consecutive turns refitting on a live railhead to regain a step. */
 export const REPLACEMENT_TURNS = 3
 
-/**
- * How far apart the two sides' shares of the objectives have to end for a result
- * to be more than narrow. The winner is whoever holds more; this is by how much.
- */
+/** Gap between the sides' shares of the objectives for a win to count as more than narrow. */
 export const VERDICT_MARGIN: Record<'decisive' | 'clear', number> = { decisive: 0.5, clear: 0.25 }
 
 export interface KesselOptions {
   seats: SeatConfig[]
   seed?: number
   record?: boolean
-  /** the mission to fight, which is the whole setup: map, order of battle, objectives, turn limit */
   scenario?: string
-  /** how many times the mission has been mastered — see `levelled` */
   level?: number
-  /** the player's corps that came through the campaign's last battle, to fill this one's slots */
+  /** Survivors of the campaign's last battle, filling this mission's slots. */
   army?: Carried[]
 }
 
@@ -116,12 +93,8 @@ export function createGame({ seats, seed = 1, record = true, scenario, level = 0
 }
 
 /**
- * A mission's deployment. With an army carried in from the last battle, the player's
- * formations are slots: each takes the strongest survivor of its type, and a slot
- * nobody is left to fill stays empty — so what a campaign costs you is what you are
- * short of later. A formation marked `fresh` is the draft and always arrives. Ids are
- * the index in the mission's list whether or not the slot was filled, so `save` can
- * name them.
+ * With a carried army, each slot takes the strongest survivor of its type or stays empty;
+ * `fresh` slots always arrive. Ids stay the mission-list index so `save` can name them.
  */
 function fromMission(m: GameMap, mission: Mission, army?: Carried[]) {
   const held = new Set(mission.held)
@@ -141,7 +114,6 @@ function fromMission(m: GameMap, mission: Mission, army?: Carried[]) {
   return { owner, home: [[...mission.home[0]], [...mission.home[1]]] as [ProvinceId[], ProvinceId[]], formations }
 }
 
-/** What `p` carries out of a battle into the next one of its campaign. */
 export const survivors = (s: KesselState, p: PlayerId): Carried[] =>
   s.formations.filter((f) => f.owner === p).map((f) => ({ type: f.type, strength: f.strength }))
 
@@ -159,12 +131,7 @@ const raise = (id: number, owner: PlayerId, type: UnitType, at: ProvinceId): For
   rest: 0,
 })
 
-/**
- * Where a side's headquarters start: one at a time, wherever commands the most of
- * its army, with the contact line counting double because the line is where an
- * order arriving late costs most. Never on the line itself, where the first
- * assault would overrun it.
- */
+/** Never on the contact line, where the first assault would overrun it. */
 function placeHqs(
   m: GameMap,
   owner: Record<ProvinceId, PlayerId>,
@@ -196,7 +163,6 @@ function placeHqs(
   return picked
 }
 
-/** Provinces `p` holds within `radius` steps of `from`, walking only through ground it holds. */
 function groundWithin(
   m: GameMap,
   owner: Record<ProvinceId, PlayerId>,
@@ -220,16 +186,10 @@ function groundWithin(
   return seen
 }
 
-/** The ground headquarters standing on `from` would command. */
 export const commandFrom = (m: GameMap, s: KesselState, p: PlayerId, from: ProvinceId[]): Set<ProvinceId> =>
   groundWithin(m, s.owner, p, from, COMMAND_RADIUS)
 
-/**
- * The formations whose orders `p` has carried out the turn they are given.
- *
- * A side with no headquarters at all is not modelled for command and commands
- * everything, which is what a scenario or a test that places none gets.
- */
+/** A side with no headquarters commands everything, for scenarios and tests that place none. */
 export function inCommand(m: GameMap, s: KesselState, p: PlayerId): Set<FormationId> {
   const mine = s.formations.filter((f) => f.owner === p)
   if (s.sides[p].hqs.length === 0) return new Set(mine.map((f) => f.id))
@@ -237,7 +197,6 @@ export function inCommand(m: GameMap, s: KesselState, p: PlayerId): Set<Formatio
   return new Set(mine.filter((f) => reach.has(f.at)).map((f) => f.id))
 }
 
-/** Where headquarters `hq` of side `p` can be sent this turn, the ground it stands on included. */
 export function hqReach(m: GameMap, s: KesselState, p: PlayerId, hq: number): Set<ProvinceId> {
   const at = s.sides[p].hqs[hq]
   return at === undefined ? new Set() : groundWithin(m, s.owner, p, [at], HQ_MOVE)
@@ -309,7 +268,7 @@ export function applyMove(s0: KesselState, move: Move): KesselState {
   return s
 }
 
-/** Provinces `p` has already set in motion this turn. Holding and refitting are free. */
+/** Holding and refitting are free. */
 export function activationsUsed(s: KesselState, p: PlayerId): Set<ProvinceId> {
   const out = new Set<ProvinceId>()
   for (const f of s.formations) {
@@ -335,9 +294,7 @@ function legalOrder(m: GameMap, s: KesselState, f: Formation, order: Order): boo
     case 'move':
       return reachable(m, s, f).cost[order.to] !== undefined
     case 'attack':
-      // The culminating point, and the reason an offensive has a reach: anything
-      // short of full supply can still hold the ground it stands on and can no
-      // longer start anything.
+      // Anything short of full supply can hold but not attack.
       return (
         f.supply >= 3 &&
         (m.adjacency[f.at] ?? []).includes(order.to) &&
@@ -382,9 +339,7 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
 
   const mine = s.formations.filter((f) => f.owner === me)
 
-  // Command, measured on the board the orders were written on. What was ordered
-  // out of command last turn arrives now and is carried out; what is ordered out
-  // of command now sets off, and is carried out next turn.
+  // Command is measured on the board the orders were written on, before anything moves.
   const command = inCommand(m, s, me)
   const sent: Record<FormationId, Order> = {}
   for (const f of mine) {
@@ -401,7 +356,6 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
 
   const ordered = (type: Order['type']) => mine.filter((f) => s.orders[f.id]?.type === type)
 
-  // Standing still is digging in, whether or not anybody said so.
   for (const f of mine) {
     const o = s.orders[f.id]
     if (!o || o.type === 'hold') f.dug = Math.min(3, f.dug + 1)
@@ -415,8 +369,6 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
     }
     f.cohesion = Math.min(100, f.cohesion + (f.supply >= 2 ? REFIT_GAIN : RECOVER_GAIN))
     f.dug = 0
-    // Replacements arrive by rail, so a corps only rebuilds where the trains
-    // stop — which makes a railhead in the rear worth holding for its own sake.
     if (f.supply >= 3 && railheads.has(f.at) && f.strength < STRENGTH[f.type]) {
       f.rest += 1
       if (f.rest >= REPLACEMENT_TURNS) {
@@ -447,9 +399,7 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
     const defenders = at(s, target).filter((f) => f.owner !== me)
     if (defenders.length === 0) continue
 
-    // Frontage caps how much reaches the fighting. Mass still wins, but it has to
-    // fit through the borders it is attacking across — which is why converging on
-    // a province from several directions brings more to bear than piling up on one.
+    // Frontage caps what reaches the fight, so converging from several borders beats stacking on one.
     const committed = engage(m, all, target)
 
     const engagement = resolve(m, committed, defenders, target, rand)
@@ -459,10 +409,7 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
     const fallback = depthMap(m, s, defenders[0].owner)
     for (const f of defenders) {
       if (f.strength <= 0) {
-        // Beaten down in a stand-up fight, a formation leaves a remnant that plugs
-        // the gap behind it. Beaten in a pocket it leaves nothing — which is what
-        // makes encirclement categorically worse than attrition rather than merely
-        // a better exchange rate.
+        // Destroyed in the open a formation leaves a remnant; in a pocket it leaves nothing.
         const rear = retreatTargets(m, s, f, fallback)
         remove(m, s, f, 'is destroyed')
         if (rear.length > 0) cadre(s, f, rear[0])
@@ -471,7 +418,6 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
       if (f.cohesion > 0) continue
       const where = retreatTargets(m, s, f, fallback)
       if (where.length === 0) {
-        // The rule the whole game is built around.
         remove(m, s, f, 'is encircled and surrenders')
         continue
       }
@@ -494,8 +440,6 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
       }
       log(s, me, `takes ${m.province[target].name}`)
 
-      // The exploitation: whoever broke in rides on with what the assault left,
-      // over ground the enemy no longer stands on, and stops where it meets him.
       for (const f of advancing) {
         const onward = (s.orders[f.id] as { onward?: ProvinceId }).onward
         if (!onward || onward === target) continue
@@ -511,7 +455,6 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
     }
   }
 
-  // Moves and attacks are spent; a refit stands until there is nothing left to regain.
   const standing: Record<number, Order> = {}
   for (const f of s.formations) {
     const o = s.orders[f.id]
@@ -520,9 +463,7 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
   }
   s.orders = standing
 
-  // Headquarters go last, so where they stand commands next turn and never the
-  // turn being resolved — sending one forward is a plan, not a way to reach this
-  // turn's orders.
+  // Headquarters move last so a relocation only affects next turn's command.
   for (const [hq, to] of Object.entries(s.hqOrders)) {
     if (s.owner[to] === me) s.sides[me].hqs[Number(hq)] = to
   }
@@ -534,12 +475,7 @@ function resolveTurn(m: GameMap, s: KesselState): KesselState {
   return s
 }
 
-/**
- * A headquarters whose ground has been taken falls back to the nearest ground its
- * side still holds out of contact, and commands from there. It is not destroyed:
- * the cost of being overrun is every order that now arrives late because the staff
- * is somewhere nobody planned for it to be.
- */
+/** An overrun headquarters falls back rather than being destroyed. */
 function displaceOverrun(m: GameMap, s: KesselState) {
   for (const side of s.sides) {
     side.hqs = side.hqs.map((hq) => {
@@ -598,12 +534,7 @@ function remove(m: GameMap, s: KesselState, f: Formation, why: string) {
 const objectivesHeld = (m: GameMap, s: KesselState, p: PlayerId): number =>
   s.sides[p].aims.reduce((n, id) => n + (s.owner[id] === p ? m.province[id].vp : 0), 0)
 
-/**
- * Where a reinforcement detrains: the largest live railhead with room for one
- * more corps, the one nearest home if several. Largest first, because the
- * nearest to home on its own can be a backwater at the end of a sea link, and a
- * fresh corps that detrains a week's march from the war is not a reinforcement.
- */
+/** Largest railhead first: the one nearest home can be a backwater at the end of a sea link. */
 export function rearmostRailhead(m: GameMap, s: KesselState, p: PlayerId): ProvinceId | null {
   const net = network(m, s, p)
   const hops: Record<ProvinceId, number> = {}
@@ -637,9 +568,7 @@ function endTurn(m: GameMap, s: KesselState): KesselState {
   for (const f of s.formations) {
     if (f.owner !== next) continue
     Object.assign(f, states[f.id])
-    // A pocket only starves while somebody is pressing it. Without this gate,
-    // severing one rear province once quietly kills an army the enemy has walked
-    // away from, and cordoning beats fighting.
+    // A pocket only starves while an enemy is adjacent, so cutting a line and walking away does not kill.
     const pressed = (m.adjacency[f.at] ?? []).some((n) =>
       s.formations.some((x) => x.at === n && x.owner !== next && x.supply >= 2),
     )
@@ -672,9 +601,7 @@ function endTurn(m: GameMap, s: KesselState): KesselState {
 
   for (const side of s.sides) side.seen = updateSightings(m, s, side.id)
 
-  // A standing refit ends when the formation is whole: full cohesion, and full
-  // strength or nowhere to rebuild it. Dropped here rather than left to waste a
-  // turn not digging in.
+  // Drop a finished refit so the formation digs in instead of wasting a turn.
   for (const id of Object.keys(s.orders)) {
     const o = s.orders[Number(id)]
     const f = s.formations.find((x) => x.id === Number(id))
@@ -704,11 +631,7 @@ const aimScore = (m: GameMap, s: KesselState, p: PlayerId): number => {
 const groundHeld = (m: GameMap, s: KesselState, p: PlayerId): number =>
   m.ids.reduce((n, id) => n + (s.owner[id] === p ? m.province[id].vp : 0), 0)
 
-/**
- * End the battle on the line as it stands, scored on the objectives. Everything of
- * value held decides ties: without the tiebreak two sides that both failed score
- * 0–0 and the battle is called a draw however lopsided the map has become.
- */
+/** Total value held breaks ties, so two sides that both missed their aims do not always draw. */
 function settle(m: GameMap, s: KesselState): KesselState {
   const aims = s.sides.map((side) => aimScore(m, s, side.id))
   const ground = s.sides.map((side) => groundHeld(m, s, side.id))

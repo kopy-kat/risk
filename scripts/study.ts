@@ -1,23 +1,8 @@
 /**
- * Read exported games and say what actually happened in them.
+ * Replays games exported from the setup screen and prints how each one went.
  *
  *   npm run study -- games.json            -- the shape of every game
  *   npm run study -- games.json --review   -- ...and grade every seat, bots included
- *
- * The file is what the Export button on the setup screen writes, Risk and Kessel
- * games alike. Games are stored as a seed and a move list, so replaying them here
- * reconstructs every board exactly — dice, deal and bot decisions included.
- *
- * This exists because the benchmark can only measure the bots against each
- * other, and a recorded game against a person is the only evidence available of
- * a strategy none of them plays. What to look at first in Risk: the army column.
- * A seat carrying far more armies than territories is banking — the signature
- * `sharkLikeness` reads and the strategy the card-economy work answers. In
- * Kessel: the cut-off column. Formations standing cut off turn after turn are a
- * pocket about to close, whatever the line in front of them looks like. When a
- * new export beats the bots, the loop is: name what the winner is doing, make
- * the pool's policy space express it, then fix the bots until the exploit
- * search comes back under an equal share.
  */
 import { readFileSync } from 'node:fs'
 import { TERRITORY_IDS } from '../src/engine/board'
@@ -33,7 +18,6 @@ import type { GameRecord } from '../src/review/store'
 const argv = process.argv.slice(2)
 const path = argv.find((a) => !a.startsWith('--'))
 const wantReview = argv.includes('--review')
-/** Turns between sampled rows; a 60-turn game at 6 prints ten lines. */
 const EVERY = Number(argv[argv.indexOf('--every') + 1]) || 6
 
 if (!path) {
@@ -63,11 +47,6 @@ function studyRisk(record: GameRecord) {
   const armies = (s: GameState, p: number) => tiles(s, p).reduce((a, t) => a + s.troops[t], 0)
   const stack = (s: GameState, p: number) => Math.max(0, ...tiles(s, p).map((t) => s.troops[t]))
 
-  /**
-   * One row per sampled turn: territories, total armies, biggest single stack.
-   * The three together are the whole diagnosis — territories alone cannot tell a
-   * player who is losing apart from one who is loading.
-   */
   const col = (s: string) => s.padEnd(16)
   console.log(`\n   turn   ${record.seats.map((s) => col(s.name.slice(0, 12))).join('')}`)
   console.log(`          ${record.seats.map(() => col('tiles/army/max')).join('')}`)
@@ -90,12 +69,6 @@ function studyRisk(record: GameRecord) {
 
   if (!wantReview) return
 
-  /**
-   * Grade every seat, not just the human ones. Pointing the reviewer at the bots
-   * is the point: a tier that loses while giving up *fewer* armies per decision
-   * than the winner is not blundering, it is being out-planned — and those two
-   * findings call for completely different fixes.
-   */
   const all = record.seats.map((_, i) => i)
   const review = reviewGame(record, { players: all })
   console.log('')
@@ -119,12 +92,6 @@ function studyKessel(record: GameRecord) {
   }
   const m = mapOf(r.states[0].mapId)
 
-  /**
-   * One row per sampled turn, read at the start of the West's orders: formations,
-   * steps and provinces, then objectives held and formations cut off. Ground
-   * alone says little in a battle decided by pockets — a side can hold its whole line
-   * with a third of its army starving behind it.
-   */
   const col = (s: string) => s.padEnd(32)
   const cell = (s: KesselState, p: number) => {
     const mine = s.formations.filter((f) => f.owner === p)

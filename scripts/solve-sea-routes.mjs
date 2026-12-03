@@ -1,14 +1,8 @@
 /**
- * Works out which adjacent territories are separated by water, and where to draw
- * the connecting route, by sampling the real outlines in a browser.
+ * Finds which adjacent territories are separated by water and writes the routes to
+ * data/sea-routes.json. Re-run when the map geometry or adjacency changes.
  *
  *   node scripts/solve-sea-routes.mjs
- *
- * Writes data/sea-routes.json. Only needs re-running if the map geometry or the
- * adjacency graph changes.
- *
- * The measured split is unambiguous: land borders come out <= 1.1 units apart,
- * water crossings >= 5.5, so the 2.5 threshold sits in open space.
  */
 import { chromium } from 'playwright'
 import { readFileSync, writeFileSync } from 'fs'
@@ -16,17 +10,16 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// Land borders measure at most about 1 unit apart and sea crossings at least 5.
 const TOUCH_THRESHOLD = 2.5
-/** Alaska <-> Kamchatka is a whole map apart; it gets drawn as two edge stubs. */
+// Opposite edges of the map, so drawn as two stubs.
 const WRAP_PAIR = ['alaska', 'kamchatka']
-const LEFT_EDGE = 16
+const LEFT_EDGE = -4
 const RIGHT_EDGE = 739
 
 const board = JSON.parse(readFileSync(join(root, 'data/board.json'), 'utf8'))
 const geo = JSON.parse(readFileSync(join(root, 'data/territories.json'), 'utf8'))
 
-// Build a throwaway page holding just the outlines. Measuring against the real
-// app or the design mock would couple this pipeline to their markup.
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560">${geo.territories
   .map((t) => `<path class="edge" id="edge-${t.id}" fill="none" stroke="#000" d="${t.d}"/>`)
   .join('')}</svg>`
@@ -89,13 +82,15 @@ const routes = separated
   .sort((x, y) => x.dist - y.dist)
   .map(({ a, b, pa, pb, dist }) => ({ a, b, pa, pb, dist }))
 
+// The wrap leaves each territory from its outer coast, the edge of the map it crosses.
+const outerCoast = (id) => {
+  const pts = [...geo.territories.find((t) => t.id === id).d.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [+m[1], +m[2]])
+  const west = pts.reduce((a, p) => a + p[0], 0) / pts.length < 370
+  const p = pts.reduce((best, q) => ((west ? q[0] < best[0] : q[0] > best[0]) ? q : best))
+  return { territory: id, from: p, toX: west ? LEFT_EDGE : RIGHT_EDGE }
+}
 const wrapRow = separated.find(isWrap)
-const wrap = wrapRow
-  ? [
-      { territory: wrapRow.a, from: wrapRow.pa, toX: wrapRow.pa[0] < 370 ? LEFT_EDGE : RIGHT_EDGE },
-      { territory: wrapRow.b, from: wrapRow.pb, toX: wrapRow.pb[0] < 370 ? LEFT_EDGE : RIGHT_EDGE },
-    ]
-  : []
+const wrap = wrapRow ? [outerCoast(wrapRow.a), outerCoast(wrapRow.b)] : []
 
 writeFileSync(
   join(root, 'data/sea-routes.json'),

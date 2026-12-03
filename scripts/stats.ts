@@ -1,6 +1,5 @@
 const Z = 1.96 // 95%
 
-/** Wilson score interval — honest at small n, unlike the normal approximation. */
 export function wilson(wins: number, n: number): { p: number; half: number } {
   if (!n) return { p: 0, half: 0 }
   const p = wins / n

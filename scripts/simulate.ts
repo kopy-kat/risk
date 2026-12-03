@@ -1,12 +1,8 @@
 /**
- * Headless soak test for the rules engine.
+ * Soak test for the rules engine: invariants checked after every move.
  *
  *   npm run sim              -- 400 games, mixed bots
  *   npm run sim -- 2000 easy -- 2000 games where every seat is the easy bot
- *
- * Checks hard invariants after every single move, so a rules bug shows up as a
- * failing assertion with the move that caused it rather than as a weird board
- * three turns later.
  */
 import { TERRITORY_IDS } from '../src/engine/board'
 import { findSets } from '../src/engine/cards'
@@ -46,9 +42,7 @@ function check(s: GameState, ctx: string) {
     throw new Error(`${ctx}: phase ${s.phase} vs winner ${s.winner}`)
   if (s.phase === 'occupy' && !s.pendingOccupation) throw new Error(`${ctx}: occupy phase with nothing pending`)
 
-  // Nobody fights on with a cashable hand over the limit. `occupy` is the one
-  // legitimate window — spoils land there and are traded off the moment it
-  // resolves — and `deploy` is where the trade happens.
+  // Over-limit hands are traded in deploy; occupy may briefly hold one after spoils.
   const cur = s.players[s.current]
   if ((s.phase === 'attack' || s.phase === 'fortify') && cur.cards.length >= HAND_LIMIT && findSets(cur.cards).length)
     throw new Error(`${ctx}: ${cur.name} is acting on ${cur.cards.length} cards`)
@@ -95,7 +89,6 @@ const decided = GAMES - capped
 for (const [key, n] of [...wins].sort((a, b) => b[1] - a[1]))
   console.log(`  ${key.padEnd(10)} ${String(n).padStart(5)} wins  ${((n / decided) * 100).toFixed(1)}%`)
 
-// A quick sanity check that the move generator never dead-ends.
 let s2 = createGame({ seats: [{ name: 'A', bot: 'easy' }, { name: 'B', bot: 'easy' }], seed: 99 })
 while (s2.phase !== 'gameOver' && s2.turn < 50) {
   if (!legalMoves(s2).length) throw new Error(`no legal moves in phase ${s2.phase}`)

@@ -1,10 +1,4 @@
-/**
- * Kessel's rules, on a grid.
- *
- * The real map is generated and will change as its topology is tuned, so every
- * assertion here runs on a synthetic grid instead — a rule that only holds on one
- * arrangement of provinces isn't a rule.
- */
+// Kessel's rules on a synthetic grid, so no assertion depends on the generated map.
 import {
   ACTIVATIONS, HQS_PER_SIDE, REPLACEMENT_TURNS,
   activationsUsed, applyMove, createGame, inCommand, legalMoves, view,
@@ -31,7 +25,7 @@ const ok = (cond: boolean, what: string) => {
 }
 const eq = <T>(got: T, want: T, what: string) => {
   if (Object.is(got, want)) passed++
-  else failures.push(`${what} — got ${String(got)}, wanted ${String(want)}`)
+  else failures.push(`${what}: got ${String(got)}, wanted ${String(want)}`)
 }
 
 const W = 7
@@ -138,14 +132,12 @@ function stateOn(
   }
 }
 
-/** Split the grid down the middle: left half to side 0, right half to side 1. */
 function split(): Record<string, PlayerId> {
   const owner: Record<string, PlayerId> = {}
   for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) owner[id(x, y)] = x < W / 2 ? 0 : 1
   return owner
 }
 
-// ── supply traces from depots and degrades with depth ───────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 2 } })
   const owner = split()
@@ -158,7 +150,6 @@ function split(): Record<string, PlayerId> {
   ok(dist[id(4, 1)] === Infinity, 'supply does not trace into ground the enemy holds')
 }
 
-// ── rough country costs more to supply through ──────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 2 }, [id(1, 1)]: { terrain: 'mountain' } })
   const s = stateOn(m.id, split(), [])
@@ -167,11 +158,10 @@ function split(): Record<string, PlayerId> {
   eq(dist[id(2, 1)], 3, 'and the cost carries down the chain')
 }
 
-// ── an enemy zone of control severs the chain ───────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 2 } })
   const owner = split()
-  // A lone enemy recon slipped in behind the line, holding nothing.
+  // a lone enemy recon behind the line, holding nothing
   const raider = corps(1, id(3, 0), { type: 'recon', strength: 1 })
   const s = stateOn(m.id, owner, [raider])
   const dist = depthMap(m, s, 0)
@@ -186,7 +176,6 @@ function split(): Record<string, PlayerId> {
   )
 }
 
-// ── supply state degrades in bands rather than switching off ────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const all: Record<string, PlayerId> = {}
@@ -200,7 +189,6 @@ function split(): Record<string, PlayerId> {
   eq(states[far.id], 2, 'one past the first band is strained, not starving')
 }
 
-// ── a corps cut off lives on its stocks: a turn at its band, then one less a turn ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
@@ -233,7 +221,6 @@ function split(): Record<string, PlayerId> {
   ok(f.supply > 0, 'and draws from its line again')
 }
 
-// ── a depot serves a finite number of formations ────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 1 } })
   const all = [corps(0, id(1, 1)), corps(0, id(1, 0)), corps(0, id(1, 2))]
@@ -244,11 +231,10 @@ function split(): Record<string, PlayerId> {
   eq(served, 2, 'one point of depot capacity serves two infantry corps')
   ok(
     all.some((f) => states[f.id] === 1),
-    'the corps that finds nothing at the railhead is strained, not cut off — it can still trace a line',
+    'the corps that finds nothing at the railhead is strained, not cut off, since it can still trace a line',
   )
 }
 
-// ── armour draws double, so it culminates first ─────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 1 } })
   const tanks = [corps(0, id(1, 1), { type: 'armour' }), corps(0, id(1, 0), { type: 'armour' })]
@@ -261,7 +247,6 @@ function split(): Record<string, PlayerId> {
   )
 }
 
-// ── strained supply forbids attacking, but not holding ──────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -271,7 +256,7 @@ function split(): Record<string, PlayerId> {
 
   ok(
     !mine.some((mv) => mv.type === 'order' && mv.order.type === 'attack'),
-    'a strained formation may not start an attack — that is the culminating point',
+    'a strained formation may not start an attack',
   )
   ok(
     mine.some((mv) => mv.type === 'order' && mv.order.type === 'hold'),
@@ -279,7 +264,6 @@ function split(): Record<string, PlayerId> {
   )
 }
 
-// ── a broken formation retreats toward its own supply ───────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -291,7 +275,6 @@ function split(): Record<string, PlayerId> {
   eq(where[0], id(2, 1), 'and it falls back toward the railhead, not away from it')
 }
 
-// ── encirclement, and the one rule the game is built on ─────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
@@ -319,7 +302,6 @@ function split(): Record<string, PlayerId> {
   eq(g.owner[pocket], 0, 'and the pocket changes hands')
 }
 
-// ── the same beating, with a way out, only pushes ───────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
@@ -338,11 +320,10 @@ function split(): Record<string, PlayerId> {
   ok(survivor !== undefined && survivor.at !== id(4, 1), 'it is pushed off the province')
   ok(
     survivor !== undefined && survivor.strength === defender.strength,
-    'and keeps its strength — combat pushes, encirclement kills',
+    'and keeps its strength: combat pushes, encirclement kills',
   )
 }
 
-// ── a packed province is no way out either ──────────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
@@ -366,13 +347,11 @@ function split(): Record<string, PlayerId> {
   )
 }
 
-// ── crossing the ground costs more than holding it ──────────────────
 {
   const m = fixture()
   const attacker = corps(0, id(3, 1))
   const defender = corps(1, id(4, 1))
   const { resolve } = await import('../src/games/kessel/combat')
-  // Even strength, open ground, nobody dug in: the bill still falls on the attacker.
   const e = resolve(m, [attacker], [defender], id(4, 1), () => 0.5)
   ok(
     e.attackerLoss > e.defenderLoss,
@@ -380,9 +359,8 @@ function split(): Record<string, PlayerId> {
   )
 }
 
-// ── a formation goes as far as its legs, and stops on contact ───────
 {
-  // No depot anywhere, so there is no railway: this is the march alone.
+  // No depot, so no railway: only the march.
   const m = fixture()
   const all: Record<string, PlayerId> = {}
   for (const p of m.ids) all[p] = 0
@@ -397,7 +375,6 @@ function split(): Record<string, PlayerId> {
   ok(footReach[id(3, 1)] === undefined, 'and no further')
   ok(horseReach[id(3, 0)] !== undefined, 'recon goes further on the same ground')
 
-  // An enemy anywhere near the route ends the march at first contact.
   const blocked = stateOn(m.id, all, [foot, corps(1, id(2, 1))])
   const stopped = reachable(m, blocked, foot).cost
   ok(stopped[id(1, 1)] !== undefined, 'a march may enter the ground an enemy watches')
@@ -405,7 +382,6 @@ function split(): Record<string, PlayerId> {
   ok(stopped[id(2, 0)] === undefined, 'but it ends there rather than passing through')
 }
 
-// ── a march takes the ground it crosses ─────────────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -420,7 +396,6 @@ function split(): Record<string, PlayerId> {
   eq(g.owner[far], 0, 'including where it ended')
 }
 
-// ── you cannot set every province in motion at once ─────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const all: Record<string, PlayerId> = {}
@@ -442,26 +417,22 @@ function split(): Record<string, PlayerId> {
   eq(ordered, ACTIVATIONS, 'the activation budget caps how many provinces can move in a turn')
   eq(activationsUsed(g, 0).size, ACTIVATIONS, 'and it is counted by province, not by formation')
 
-  // Holding costs nothing, so a line can be manned without spending the budget.
   const idle = spread[spread.length - 1]
   g = applyMove(g, { type: 'order', formation: idle.id, order: { type: 'hold' } })
   eq(activationsUsed(g, 0).size, ACTIVATIONS, 'holding is free')
 }
 
-// ── damage costs steps deterministically ────────────────────────────
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const s = stateOn(m.id, split(), [])
   void s
   void m
-  // applyLoss is exercised through combat above; this pins the threshold itself.
   const { applyLoss, WEAR_PER_STEP } = await import('../src/games/kessel/combat')
   const f = corps(0, id(1, 1), { wear: WEAR_PER_STEP - 1, strength: 3 })
   eq(applyLoss(f, 1).strength, 2, 'crossing the wear threshold costs exactly one step, with no roll')
   eq(applyLoss(f, 0.5).strength, 3, 'and stopping short of it costs nothing')
 }
 
-// ── a depot is a railhead, not a well: cut from home it issues nothing ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(4, 1)]: { depot: 2 } })
   const owner = split()
@@ -476,14 +447,12 @@ function split(): Record<string, PlayerId> {
   ok(!liveDepots(m, s, 0).includes(id(4, 1)), 'a depot the enemy has cut off from home is not a source')
   eq(supplyStates(m, s, 0)[garrison.id], 0, 'and the formation standing on it is cut off like any other pocket')
 
-  // Reopen the line: side 0 holds (3,1) too, and the screen is gone.
   const open = { ...owner, [id(3, 1)]: 0 as PlayerId }
   const relieved = stateOn(m.id, open, [garrison, corps(0, id(3, 1))])
   ok(liveDepots(m, relieved, 0).includes(id(4, 1)), 'reconnected to home, the same depot issues supply again')
   eq(supplyStates(m, relieved, 0)[garrison.id], 3, 'and its garrison is fully supplied')
 }
 
-// ── each border admits its frontage, and the best value goes through first ──
 {
   const m = fixture()
   const target = id(4, 1)
@@ -498,14 +467,12 @@ function split(): Record<string, PlayerId> {
   ok(committed.some((f) => f.id === flank.id), 'so does the flank')
   eq(committed.filter((f) => f.at === id(3, 1)).length, 2, 'open ground admits two across one border')
   eq(committed.length, 4, 'and four in all, from however many directions')
-  // Through a pass only one gets in, and it is the best one.
   const narrow = fixture({ [id(4, 1)]: { terrain: 'mountain' } })
   const pass = engage(narrow, [spent, fresh], target)
   eq(pass.length, 1, 'a mountain border admits one formation')
   eq(pass[0].id, fresh.id, 'and it is the one with the most to bring, not the one listed first')
 }
 
-// ── no order is an order to dig in, and a refit stands until it is done ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -524,7 +491,6 @@ function split(): Record<string, PlayerId> {
   eq(g.formations.find((f) => f.id === tired.id)?.cohesion, 100, 'which it is')
 }
 
-// ── exploitation: what takes a province by assault rides on with what is left ──
 {
   // The enemy railhead sits at (4,0), so a beaten defender falls back there and
   // leaves the road east open.
@@ -545,7 +511,6 @@ function split(): Record<string, PlayerId> {
   eq(g.owner[id(5, 1)], 0, 'and so is the ground it rode on to')
 }
 
-// ── the railway: far, along the supply network, out of contact to out of contact ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -563,7 +528,6 @@ function split(): Record<string, PlayerId> {
   eq(reachable(m, forward, forward.formations[0]).rail.size, 0, 'nor does one already in contact')
 }
 
-// ── mud: on the calendar, halves the march, spares the railway ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const all: Record<string, PlayerId> = {}
@@ -577,7 +541,6 @@ function split(): Record<string, PlayerId> {
   ok(Object.keys(wet.cost).length < Object.keys(dry.cost).length, 'armour gets less far in the mud')
 }
 
-// ── replacements: a corps rebuilds on a live railhead, and only there ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -594,7 +557,6 @@ function split(): Record<string, PlayerId> {
   eq(g.formations.find((f) => f.id === field.id)?.strength, 1, 'refitting in the field does not')
 }
 
-// ── fog: what an enemy counter is worth is known on contact, or under recon ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
@@ -607,7 +569,6 @@ function split(): Record<string, PlayerId> {
   ok(!seen.has(id(6, 1)), 'the enemy rear is not')
 }
 
-// ── command: out of reach of every headquarters, an order arrives a turn late ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner: Record<string, PlayerId> = {}
@@ -642,7 +603,6 @@ function split(): Record<string, PlayerId> {
   ok(!g.delayed[far.id], 'after which the formation is free to be ordered again')
 }
 
-// ── headquarters: sent through their own ground, commanding from there next turn ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const f = corps(0, id(3, 1))
@@ -665,7 +625,6 @@ function split(): Record<string, PlayerId> {
   ok(inCommand(m, g, 0).has(f.id), 'and commands from there')
 }
 
-// ── an overrun headquarters falls back rather than being lost ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const hq = id(3, 1)
@@ -680,7 +639,6 @@ function split(): Record<string, PlayerId> {
   eq(g.owner[g.sides[0].hqs[0]], 0, 'it falls back to ground its side still holds')
 }
 
-// ── each side opens with its headquarters on its own ground ──
 for (const mission of MISSIONS) {
   const g = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], scenario: mission.id })
   ok(
@@ -689,7 +647,6 @@ for (const mission of MISSIONS) {
   )
 }
 
-// ── the result says by how much ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3, vp: 2 }, [id(6, 1)]: { depot: 3, vp: 2 } })
   const owner = split()
@@ -703,7 +660,6 @@ for (const mission of MISSIONS) {
   eq(g.peace?.verdict, 'decisive', 'and all of them held against none is decisive')
 }
 
-// ── a whole battle runs to a settled result ────────────────────────
 {
   let g = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], seed: 7, scenario: MISSIONS[0].id })
   let steps = 0
@@ -715,8 +671,7 @@ for (const mission of MISSIONS) {
       everStuck = true
       break
     }
-    // Give orders for a while, then commit — a walk that picks uniformly commits
-    // once in a thousand now that a formation can be sent anywhere it can reach.
+    // Force a commit every 20 moves: a uniform walk almost never picks it.
     const commit = moves.find((mv) => mv.type === 'commit')
     const pick = commit && sinceCommit > 20 ? commit : moves[Math.floor((steps * 2654435761) % moves.length)]
     sinceCommit = pick.type === 'commit' ? 0 : sinceCommit + 1
@@ -731,7 +686,6 @@ for (const mission of MISSIONS) {
   ok(steps < 60000, 'a battle reaches a settled result rather than running forever')
 }
 
-// ── a mission settles when its last turn has been fought ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3, vp: 2 } })
   let g = stateOn(m.id, split(), [corps(0, id(1, 1)), corps(1, id(5, 1))], { turnLimit: 2 })
@@ -745,7 +699,6 @@ for (const mission of MISSIONS) {
   eq(g.winner, 1, 'won by whoever holds the shared objective')
 }
 
-// ── what arrives is the mission's timetable, and nothing else ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   let g = stateOn(m.id, split(), [corps(0, id(1, 1)), corps(1, id(5, 1))], {
@@ -757,7 +710,6 @@ for (const mission of MISSIONS) {
   eq(g.formations.filter((f) => f.owner === 0).length, 1, 'and nothing else does')
 }
 
-// ── a reserve can appear where it stood all along, if its side still holds the ground ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3 } })
   const owner = split()
@@ -774,7 +726,6 @@ for (const mission of MISSIONS) {
   ok(armour.some((f) => f.at === id(6, 1)), 'and one due on ground the enemy holds comes by rail instead')
 }
 
-// ── a battle to get corps out is won by getting them out ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { depot: 3, vp: 2 } })
   const owner = split()
@@ -794,7 +745,6 @@ for (const mission of MISSIONS) {
   eq(starsFor(g, 0, { ...MISSIONS[0], save: { pocket: [], stars: [1, 2, 2] } }), 1, 'starred by how many got out')
 }
 
-// ── a campaign carries its army: survivors fill the slots, and the dead leave them empty ──
 {
   const mission = MISSIONS[0]
   const seats = [{ name: 'A', bot: null }, { name: 'B', bot: null }]
@@ -813,7 +763,6 @@ for (const mission of MISSIONS) {
   )
 }
 
-// ── a side holding everything it came for stays on it ──
 {
   // No depot near the aim, so nothing but the aim itself can hold the corps back.
   const m = fixture({ [id(0, 1)]: { depot: 3 }, [id(6, 1)]: { vp: 1 } })
@@ -825,7 +774,6 @@ for (const mission of MISSIONS) {
   eq(to, id(6, 1), 'it stands on what it came for rather than marching into ground it never wanted')
 }
 
-// ── a cautious doctrine walks out of a closing ring; the war's doctrines stand ──
 {
   const m = fixture({ [id(0, 1)]: { depot: 3 } })
   const owner = split()
@@ -850,7 +798,6 @@ for (const mission of MISSIONS) {
   ok((t.doctrine.caution ?? 0) > 0 && t.lesson !== null, 'and caution is what a player who keeps pocketing it teaches')
 }
 
-// ── every mission deploys legally ──
 for (const mission of MISSIONS) {
   const g = createGame({ seats: [{ name: 'A', bot: null }, { name: 'B', bot: null }], scenario: mission.id })
   const mm = mapOf(g.mapId)
@@ -867,10 +814,8 @@ for (const mission of MISSIONS) {
     mission.home.every((h, side) => h.length > 0 && h.every((p) => g.owner[p] === side)),
     `${mission.id}: each side's supply enters on its own ground`,
   )
-  // A corps that opens short of supply cannot attack on turn one, which reads as a
-  // rule the player broke rather than a map that was drawn wrong.
-  // Read off the line rather than the counters: only side 0 has drawn supply before its first turn.
-  // The corps a breakout is about are cut off by design.
+  // Read the supply line, not the counters: only side 0 has drawn supply before its first turn.
+  // A breakout's pocket is cut off by design.
   const line = supplyStates(mm, g, mission.player)
   const pocket = new Set(mission.save?.pocket ?? [])
   const short = g.formations

@@ -1,17 +1,3 @@
-/**
- * Play a pile of games across worker threads.
- *
- * Games are independent and fully determined by their seed, so this is
- * embarrassingly parallel and the results are identical to running them in a
- * row — outcomes come back indexed and are reassembled in job order, never in
- * completion order.
- *
- * Batches are small on purpose. Game length varies by an order of magnitude
- * between pairings (a blitzer duel is 11 turns, a table of turtles is 600), so
- * handing each worker a contiguous quarter of the list would leave most of them
- * idle waiting for one. Several batches per worker, handed out as they finish,
- * costs nothing and keeps every core busy to the end.
- */
 import { cpus } from 'node:os'
 import { Worker } from 'node:worker_threads'
 import { fallbacks, resetFallbacks } from '../src/bots/play'
@@ -19,7 +5,6 @@ import { fallbacks as kesselFallbacks, resetFallbacks as resetKessel } from '../
 import { playMatch } from './match'
 import type { Job, Outcome } from './match'
 
-/** Leave a couple of cores for the OS and whatever else the machine is doing. */
 export const defaultWorkers = (): number => Math.max(1, Math.min(16, cpus().length - 2))
 
 export interface PlayResult {
@@ -28,9 +13,7 @@ export interface PlayResult {
 }
 
 export async function playGames(jobs: Job[], workers = defaultWorkers()): Promise<PlayResult> {
-  // A thread costs a few hundred milliseconds to start, since it re-imports the
-  // whole module graph before it can play anything. That is worth paying as soon
-  // as there is more than a batch or two of work, and not before.
+  // Each worker re-imports the module graph on start, so small runs stay in-process.
   if (workers <= 1 || jobs.length < workers * 2) {
     resetFallbacks()
     resetKessel()
@@ -40,6 +23,7 @@ export async function playGames(jobs: Job[], workers = defaultWorkers()): Promis
 
   const outcomes: Outcome[] = Array.from({ length: jobs.length })
   const tally: Record<string, number> = {}
+  // Several small batches per worker: game length varies widely, so even shares leave cores idle.
   const batchSize = Math.max(1, Math.ceil(jobs.length / (workers * 4)))
   let next = 0
 

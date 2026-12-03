@@ -1,7 +1,4 @@
-/**
- * mulberry32 — small, fast, and seedable. The generator state lives inside
- * GameState so a game (and any bot simulation of it) replays exactly.
- */
+// mulberry32. State lives in GameState so a game and any bot simulation of it replay exactly.
 export interface Rng {
   state: number
   next(): number

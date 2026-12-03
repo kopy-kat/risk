@@ -15,17 +15,17 @@ export const FRANCE_1940: Campaign = {
   id: 'france1940',
   name: 'France 1940',
   side: 'Germany',
-  blurb: 'Through the Ardennes, across the Meuse and on to the sea — then south to finish it.',
+  blurb: 'Through the Ardennes and across the Meuse to the Channel, then south to the Loire.',
   missions: [
     {
       id: 'gembloux@2',
       name: 'Gembloux',
       date: 'May 1940',
       briefing:
-        'The Allies are doing what you want them to: marching their best armies into Belgium to ' +
+        'The Allies are marching their best armies into Belgium to ' +
         'meet you on the plain. Hoepner\'s panzers are over the Maas at Maastricht, and the French ' +
         'Cavalry Corps is coming forward to fight them. Beat it, then take Liège, Namur, the Gembloux ' +
-        'gap, Leuven, Brussels and Antwerp — the harder you press the north, the less they look south to the Ardennes.',
+        'gap, Leuven, Brussels and Antwerp. The harder you press in the north, the less they watch the Ardennes.',
       mapId: 'gembloux',
       sides: ['Germany', 'Allies'],
       held: ['maastricht', 'sittard', 'heerlen', 'roermond', 'venlo', 'weert', 'eindhoven', 'helmond', 'aachen', 'geilenkirchen', 'julich', 'duren', 'monchengladbach', 'monschau'],
@@ -64,8 +64,8 @@ export const FRANCE_1940: Campaign = {
       briefing:
         'The Allies have marched their best armies north into Belgium to meet you on the plain. ' +
         'Behind them the Ardennes is held by little, and the Meuse at Sedan by less. Break through ' +
-        'the forest, cross the river, and drive for the Channel before they turn round — every ' +
-        'objective you hold at the end is theirs cut off from France.',
+        'the forest, cross the river, and drive for the Channel before they turn back. Every ' +
+        'objective you hold at the end cuts more of them off from France.',
       mapId: 'sedan',
       sides: ['Germany', 'Allies'],
       held: ['duisburg', 'bonn', 'koblenz', 'wittlich', 'kaiserslautern', 'cologne', 'dusseldorf', 'venlo', 'eindhoven', 'maastricht', 'aachen', 'prum', 'bitburg', 'trier', 'saarbrucken', 'luxembourg'],
@@ -165,8 +165,8 @@ export const FRANCE_1940: Campaign = {
       briefing:
         'The British, the French First Army and the Belgians are penned against the Channel, and ' +
         'every day they hold the ports more of them get away by sea. You have six turns. Take ' +
-        'Boulogne, Calais and Dunkirk, and Lille behind them, before the perimeter fills up — and ' +
-        'keep Arras and St-Pol, because the pocket will try to break south through them.',
+        'Boulogne, Calais and Dunkirk, and Lille behind them, before the perimeter fills up. Hold ' +
+        'Arras and St-Pol too: the pocket will try to break south through them.',
       mapId: 'flanders',
       sides: ['Germany', 'Allies'],
       held: ['montreuil', 'desvres', 'hesdin', 'fruges', 'stomer', 'aire', 'stpol', 'arras', 'douai', 'valenciennes', 'stamand', 'ath', 'geraardsbergen', 'aalst', 'wetteren', 'lokeren', 'dendermonde'],
@@ -221,7 +221,7 @@ export const FRANCE_1940: Campaign = {
         'What is left of the French army stands on the Somme and the Aisne, and Weygand has had ' +
         'it fortify every village and wood as a hedgehog that holds when it is bypassed. There is ' +
         'no open flank this time: you have to break in, and then through. Rouen, Beauvais, ' +
-        'Compiègne, Soissons, Reims and Château-Thierry are the objectives — and the mud comes on the ninth turn.',
+        'Compiègne, Soissons, Reims and Château-Thierry are the objectives. Mud starts on turn 9.',
       mapId: 'somme',
       sides: ['Germany', 'Allies'],
       held: ['arras', 'cambrai', 'abbeville', 'doullens', 'amiens', 'bapaume', 'peronne', 'stquentin', 'laon', 'rethel'],
@@ -279,8 +279,8 @@ export const FRANCE_1940: Campaign = {
       briefing:
         'Paris has fallen without a fight and the French army is streaming south for the Loire, ' +
         'where the government means to stand. Get to the bridges first. Orléans, Sully, Gien, Blois, ' +
-        'Amboise and Tours are the objectives; the rearguards on the roads are there to make you late, ' +
-        'and the four main crossings still in French hands on the fourth turn get a fresh corps each.',
+        'Amboise and Tours are the objectives. Rearguards on the roads will slow you, and each of the ' +
+        'four main crossings still in French hands on turn 4 gets a fresh corps.',
       mapId: 'loire',
       sides: ['Germany', 'Allies'],
       held: ['paris', 'mantes', 'pontoise', 'meaux', 'evreux', 'dreux', 'corbeil', 'melun', 'provins', 'nogent', 'verneuil'],

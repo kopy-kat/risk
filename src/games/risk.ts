@@ -19,12 +19,10 @@ const view = (s: GameState): GameView => {
 export const risk: GameDef<GameState, Move> = {
   key: 'risk',
   name: 'Risk',
-  blurb: 'The classic board. Dice, continents, and cards that outgrow the map.',
+  blurb: 'The classic board: dice, continents and escalating card sets.',
   rulesVersion: RULES_VERSION,
   create: createGame,
   apply: applyMove,
-  // The engine derives whose turn it is from the state, so a request for anyone
-  // else's moves is a question about a position that cannot arise.
   legalMoves: (s, p) => (s.current === p ? legalMoves(s) : []),
   view,
   bots: BOTS,

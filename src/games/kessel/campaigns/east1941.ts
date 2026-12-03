@@ -15,7 +15,7 @@ export const EAST_1941: Campaign = {
   id: 'east1941',
   name: 'East 1941',
   side: 'Soviet Union',
-  blurb: 'From the frontier to the gates of Moscow — and back.',
+  blurb: 'From the frontier to the gates of Moscow, then the counteroffensive.',
   missions: [
     {
       id: 'border@2',
@@ -25,8 +25,8 @@ export const EAST_1941: Campaign = {
         'The panzers have crossed the Bug at Sokal and are driving for Brody and Dubno. Behind ' +
         'them your frontier armies still stand on the San and around Rava-Ruska, in a salient ' +
         'the enemy means to cut off at its root. Get the frontier corps out east while the line ' +
-        'still has a way home — every corps that ends the battle with a route to the rear is an ' +
-        'army you will have in July. Lviv is worth holding only if it does not cost them.',
+        'still has a way home. Every corps that ends the battle with a route to the rear is one ' +
+        'you keep for the rest of the campaign. Lviv is worth holding only if it does not cost them.',
       mapId: 'lviv',
       sides: ['Germany', 'Soviet Union'],
       held: [
@@ -89,8 +89,8 @@ export const EAST_1941: Campaign = {
       briefing:
         'Kleist\'s panzers have driven a wedge from Sokal through Lutsk to Dubno, and it is still ' +
         'going east for Rivne and Ostroh. Its flanks are long and thinly held. Four mechanised ' +
-        'corps are coming up — two from Brody in the south, two through Klevan and Kostopil in the ' +
-        'north — to strike the wedge from both sides. Hold Rivne and Brody until they arrive, then ' +
+        'corps are coming up to strike the wedge from both sides: two from Brody in the south, two ' +
+        'through Klevan and Kostopil in the north. Hold Rivne and Brody until they arrive, then ' +
         'retake Dubno, Lutsk and Berestechko: whoever holds more of the five when it ends has won.',
       mapId: 'volhynia',
       sides: ['Germany', 'Soviet Union'],
@@ -153,9 +153,9 @@ export const EAST_1941: Campaign = {
       briefing:
         'The panzer groups have met at Minsk, and the Western Front\'s armies are in the forests ' +
         'between Navahrudak and Stowbtsy with the enemy on every side. The German infantry is ' +
-        'marching up to fill the ring. Break out east — through Dzyarzhynsk and Uzda, or past Minsk — ' +
-        'to the line forming on the Berezina, which will attack to meet you. The corps that end the ' +
-        'battle with a route home are all that counts; the rest is ground.',
+        'marching up to fill the ring. Break out east, through Dzyarzhynsk and Uzda or past Minsk, ' +
+        'to the line forming on the Berezina, which will attack to meet you. Only the corps that ' +
+        'end the battle with a route home count.',
       mapId: 'minsk',
       sides: ['Germany', 'Soviet Union'],
       held: [
@@ -224,8 +224,8 @@ export const EAST_1941: Campaign = {
         'Two of your armies hold Smolensk and the forests north of it, and the panzers have closed ' +
         'behind them at Yartsevo and on the Dnieper crossing at Solovyovo. They can hold out on what ' +
         'they carry for a few days, not a week. Strike west from Dorogobuzh, Bely and Roslavl and ' +
-        'open a road back to them — every pocket corps with a route home at the end is saved, and ' +
-        'any that are not are lost with the city.',
+        'open a road back to them. Every pocket corps with a route home at the end is saved; the ' +
+        'rest are lost with the city.',
       mapId: 'smolensk',
       sides: ['Germany', 'Soviet Union'],
       held: [
@@ -290,8 +290,8 @@ export const EAST_1941: Campaign = {
       date: 'September 1941',
       briefing:
         'Guderian and Kleist have met at Lokhvytsia, and the whole Southwestern Front is inside ' +
-        'the ring — Kyiv, the Dnieper line and everything east of it to Pryluky. Stavka has at last ' +
-        'allowed you to go. Break east through Lokhvytsia or Romny to the line at Hadiach and ' +
+        'the ring: Kyiv, the Dnieper line and everything east of it to Pryluky. Stavka has finally ' +
+        'allowed a withdrawal. Break east through Lokhvytsia or Romny to the line at Hadiach and ' +
         'Lebedyn, which will attack to meet you. Only the corps that end the battle with a route ' +
         'home count; Kyiv is worth holding only while it costs the enemy more than it costs you.',
       mapId: 'kiev',
@@ -368,8 +368,8 @@ export const EAST_1941: Campaign = {
         'is dying in the pockets. Three panzer groups are coming on again: from Rzhev for ' +
         'Volokolamsk, down the Mozhaisk road in the centre, and from Orel for Tula. You hold every ' +
         'objective and have almost nothing to hold them with. Keep Moscow and Tula and most of the ' +
-        'Mozhaisk line — the Siberian divisions are coming by rail — and make the panzers pay for ' +
-        'every town: destroy them where they outrun their fuel.',
+        'Mozhaisk line until the Siberian divisions arrive by rail, and destroy panzer corps ' +
+        'where they outrun their supply.',
       mapId: 'vyazma',
       sides: ['Germany', 'Soviet Union'],
       held: [
@@ -437,8 +437,8 @@ export const EAST_1941: Campaign = {
       briefing:
         'The panzers stopped in the snow at the Moscow–Volga canal, on the edge of Krasnaya Polyana ' +
         'and around Tula, at the end of their fuel and with nothing behind them. The Siberian ' +
-        'armies are in position. Strike both spearheads at once — Kalinin, Klin and Solnechnogorsk in ' +
-        'the north, Venyov and Kaluga in the south — and drive them back from the capital. Hold Tula, ' +
+        'armies are in position. Strike both spearheads at once, at Kalinin, Klin and Solnechnogorsk ' +
+        'in the north and Venyov and Kaluga in the south, and drive them back from the capital. Hold Tula, ' +
         'and hold more of the eight objectives than they do when the offensive ends.',
       mapId: 'moscow',
       sides: ['Germany', 'Soviet Union'],
